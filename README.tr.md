@@ -62,7 +62,7 @@ Bag Forever yalnızca gri eşyaları satar ve siler, görev eşyalarına hiç do
 
 ## Kurulum
 
-1. `BagForever-0.1.0.zip` dosyasını [sürümler](https://github.com/aktalaybilisim/BagForever/releases) sayfasından indir (ya da CurseForge'dan kur).
+1. `BagForever-0.1.0.zip` dosyasını [sürümler](https://github.com/aktalaybilisim/BagForever/releases) sayfasından indir (ya da [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)'dan kur).
 2. `BagForever` klasörünü oyunun `Interface\AddOns\` klasörüne çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\BagForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\BagForever`

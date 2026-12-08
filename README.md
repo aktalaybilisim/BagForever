@@ -62,7 +62,7 @@ Bag Forever sells and deletes only gray items, never quest items, and only when 
 
 ## Installation
 
-1. Download `BagForever-0.1.0.zip` from the [releases](https://github.com/aktalaybilisim/BagForever/releases) (or install it from CurseForge).
+1. Download `BagForever-0.1.0.zip` from the [releases](https://github.com/aktalaybilisim/BagForever/releases) (or install it from [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)).
 2. Extract the `BagForever` folder into your client's `Interface\AddOns\` folder:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\BagForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\BagForever`
