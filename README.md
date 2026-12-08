@@ -18,7 +18,9 @@ Bag Forever puts your bags in one window and your bank in another, and remembers
 - **Bank anywhere:** at the banker the bank window is live; anywhere else it shows what was there on your last visit. Buy a new bank bag slot from the window. Hold Shift when you open the banker to get Blizzard's own bank window instead.
 - **Opens with** the vendor, the bank and the mailbox, closes with Esc.
 
-<p align="center"><img src="media/shot_bank_tooltip.png" alt="Offline bank window next to the bags, with a tooltip showing the count on every character"></p>
+<p align="center"><img src="media/shot_bag_bar.png" alt="Hovering a bag in the bag bar shows its free slots and lights up its items" width="52%"> <img src="media/shot_keyring.png" alt="The Keyring under the bags" width="43%"></p>
+
+<p align="center"><img src="media/shot_bank_offline.png" alt="The saved bank next to the bags, away from the banker"></p>
 
 ### All your characters
 - **Remembered for every character:** bags, bank, equipped gear, mail in your inbox, mail you sent to your alts, and gold. Open any alt's bags or bank with the Characters button.
@@ -26,7 +28,9 @@ Bag Forever puts your bags in one window and your bank in another, and remembers
 - **Search All Characters:** type an item name or ID and see every match with its count on each character. Click a row to open it on that character, Shift + click to link it in chat.
 - **Gold:** hover your gold to see every character's gold and the total.
 
-<p align="center"><img src="media/shot_search.png" alt="Search All Characters window"></p>
+<p align="center"><img src="media/shot_bank_tooltip.png" alt="A tooltip showing how many of an item each character has, in bags and bank"></p>
+
+<p align="center"><img src="media/shot_search.png" alt="Search All Characters window" width="47%"> <img src="media/shot_characters.png" alt="The Characters button lists every saved character with its gold" width="49%"></p>
 
 ### Sort, junk and loot
 - **Sort:** one click sorts by item type and fills up part stacks, with gray junk at the bottom. You can still drag items where you want them. Right-click the sort button to turn the visual sort on or off.
@@ -36,7 +40,7 @@ Bag Forever puts your bags in one window and your bank in another, and remembers
 
 Bag Forever sells and deletes only gray items, never quest items, and only when you ask.
 
-<p align="center"><img src="media/shot_settings.png" alt="Bag Forever settings"></p>
+<p align="center"><img src="media/shot_sort.png" alt="The sort button and what its clicks do" width="52%"> <img src="media/shot_settings.png" alt="Bag Forever settings" width="43%"></p>
 
 ## Commands
 

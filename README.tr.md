@@ -18,7 +18,9 @@ Bag Forever çantalarını tek pencerede, bankanı ayrı bir pencerede toplar ve
 - **Her yerden banka:** bankacıdayken banka penceresi canlıdır; başka her yerde son ziyaretinde orada olanları gösterir. Yeni banka çanta yuvasını pencereden satın alabilirsin. Blizzard'ın kendi banka penceresi için bankacıyı Shift'e basılı tutarak aç.
 - **Satıcı, banka ve posta kutusuyla** birlikte açılır, Esc ile kapanır.
 
-<p align="center"><img src="media/shot_bank_tooltip.png" alt="Çantanın yanında çevrimdışı banka penceresi ve her karakterdeki adedi gösteren ipucu"></p>
+<p align="center"><img src="media/shot_bag_bar.png" alt="Çanta çubuğunda bir çantanın üzerine gelince boş yerleri görünür ve eşyaları parlar" width="52%"> <img src="media/shot_keyring.png" alt="Çantaların altında Keyring" width="43%"></p>
+
+<p align="center"><img src="media/shot_bank_offline.png" alt="Bankacıdan uzaktayken çantanın yanında kayıtlı banka"></p>
 
 ### Bütün karakterlerin
 - **Her karakter için hatırlanır:** çanta, banka, üstündeki ekipman, gelen kutusundaki posta, diğer karakterlerine gönderdiğin posta ve altın. Characters düğmesiyle herhangi bir karakterin çantasını ya da bankasını aç.
@@ -26,7 +28,9 @@ Bag Forever çantalarını tek pencerede, bankanı ayrı bir pencerede toplar ve
 - **Search All Characters:** bir eşya adı ya da ID yaz, her eşleşmeyi her karakterdeki adediyle gör. Bir satıra tıklayınca o karakterde açılır, Shift + tık sohbete bağlantısını koyar.
 - **Altın:** altınının üzerine gelince bütün karakterlerin altınını ve toplamı görürsün.
 
-<p align="center"><img src="media/shot_search.png" alt="Search All Characters penceresi"></p>
+<p align="center"><img src="media/shot_bank_tooltip.png" alt="Bir eşyanın her karakterde çantada ve bankada kaç tane olduğunu gösteren ipucu"></p>
+
+<p align="center"><img src="media/shot_search.png" alt="Search All Characters penceresi" width="47%"> <img src="media/shot_characters.png" alt="Characters düğmesi kayıtlı her karakteri altınıyla listeler" width="49%"></p>
 
 ### Düzenleme, çöp ve loot
 - **Düzenleme:** tek tıkla eşyalar türüne göre dizilir, yarım yığınlar birleşir, gri çöpler en alta iner. Eşyaları yine istediğin yere sürükleyebilirsin. Düzenleme düğmesine sağ tıklamak görsel sıralamayı açar ya da kapatır.
@@ -36,7 +40,7 @@ Bag Forever çantalarını tek pencerede, bankanı ayrı bir pencerede toplar ve
 
 Bag Forever yalnızca gri eşyaları satar ve siler, görev eşyalarına hiç dokunmaz ve bunu yalnızca sen isteyince yapar.
 
-<p align="center"><img src="media/shot_settings.png" alt="Bag Forever ayarları"></p>
+<p align="center"><img src="media/shot_sort.png" alt="Düzenleme düğmesi ve tıklamalarının yaptığı" width="52%"> <img src="media/shot_settings.png" alt="Bag Forever ayarları" width="43%"></p>
 
 ## Komutlar
 
