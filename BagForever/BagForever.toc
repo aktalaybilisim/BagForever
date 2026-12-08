@@ -1,0 +1,19 @@
+## Interface: 16001, 11509
+## Title: Bag Forever
+## Notes: All-in-one bags and bank with shared account-wide memory across all your characters. Search any item across bags, bank, mail and equipped gear, with cross-character counts in tooltips.
+## Author: aktalaybilisim
+## Category: Bags & Inventory
+## Version: 0.1.0
+## SavedVariables: BagForeverDB
+## IconTexture: Interface\AddOns\BagForever\Media\Logo
+## AddonCompartmentFunc: BagForever_OnAddonCompartmentClick
+## X-License: MIT
+## X-Website: https://github.com/aktalaybilisim/BagForever
+
+Data.lua
+Parser.lua
+Store.lua
+Sort.lua
+Tooltip.lua
+Core.lua
+UI.lua

@@ -1,0 +1,747 @@
+local ADDON, ns = ...
+local L = ns.L
+local P = ns.Parser
+local Store = ns.Store
+
+-- Events, debounced bag/bank scanning, Blizzard frame overrides, action log and slash commands.
+local Core = {}
+ns.Core = Core
+
+local db
+local LOG_MAX = 400
+local lastBlockedSay = -1000
+local pendingBags = {}
+local bagFlushSeq = 0
+local sortCooldownUntil = 0
+local itemInfoPending = false
+local disabledParent
+local tinyParent
+local overridesInstalled = false
+
+local function now() return GetTime() end
+
+local function Print(msg)
+	local line = "|cff69ccf0Bag Forever:|r " .. ns.T(tostring(msg))
+	local f = DEFAULT_CHAT_FRAME or ChatFrame1
+	if f then f:AddMessage(line) end
+end
+ns.Print = Print
+
+local function log(msg)
+	if not db then return end
+	if type(db.log) ~= "table" then db.log = {} end
+	local clock = (date and date("%H:%M:%S")) or (os and os.date and os.date("%H:%M:%S")) or "?"
+	local text = P.stripEscapes(tostring(msg)):gsub("|", "/")
+	db.log[#db.log + 1] = clock .. " " .. text
+	while #db.log > LOG_MAX do table.remove(db.log, 1) end
+end
+Core.log = log
+
+local function copyDefaults(dst, src)
+	for k, v in pairs(src) do
+		if type(v) == "table" then
+			if type(dst[k]) ~= "table" then dst[k] = {} end
+			copyDefaults(dst[k], v)
+		elseif dst[k] == nil then
+			dst[k] = v
+		end
+	end
+end
+
+function Core.db() return db end
+
+-- Drop events carrying secret values safely (Midnight / modern lockdown guard).
+local function hasSecret(...)
+	if not issecretvalue then return false end
+	for i = 1, select("#", ...) do
+		if issecretvalue((select(i, ...))) then return true end
+	end
+	return false
+end
+
+local frame = CreateFrame("Frame")
+local handlers = {}
+local function on(event, fn)
+	local ok, err = pcall(frame.RegisterEvent, frame, event)
+	if ok then
+		handlers[event] = fn
+	else
+		log("SKIP event (" .. tostring(event) .. "): " .. tostring(err))
+	end
+end
+Core.on = on
+
+frame:SetScript("OnEvent", function(_, event, ...)
+	local fn = handlers[event]
+	if not fn or hasSecret(...) then return end
+	local ok, err = pcall(fn, ...)
+	if not ok then
+		log("ERROR (" .. event .. "): " .. tostring(err))
+		Print("Error (" .. event .. "): " .. tostring(err))
+	end
+end)
+
+local function onBlocked(kind, addon, fn)
+	if addon ~= ADDON then return end
+	local combat = InCombatLockdown and InCombatLockdown()
+	log("BLOCKED (" .. kind .. "): " .. tostring(fn) .. " [combat=" .. (combat and "yes" or "no") .. "]")
+	if debugstack then
+		local ok, stack = pcall(debugstack, 2, 6, 0)
+		if ok and type(stack) == "string" then log("  " .. stack:gsub("\n", " | ")) end
+	end
+	if combat or now() - lastBlockedSay < 30 then return end
+	lastBlockedSay = now()
+	Print(L("Oyun şu işlemi engelledi: ", "The game blocked this call: ") .. tostring(fn)
+		.. L(" (detaylar /bagf log içinde)", " (details in /bagf log)"))
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Reload confirmation popup (used after changing interface language)
+
+StaticPopupDialogs["BAGFOREVER_RELOAD"] = {
+	text = "",
+	button1 = "Reload",
+	button2 = "Later",
+	OnAccept = function() ReloadUI() end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+}
+
+function Core.askReload()
+	local d = StaticPopupDialogs["BAGFOREVER_RELOAD"]
+	d.text = ns.T(L("Dil değişikliğinin uygulanması için arayüz yeniden yüklensin mi?",
+		"Reload the interface now to apply the language change?"))
+	d.button1 = ns.T(L("Yeniden Yükle", "Reload"))
+	d.button2 = ns.T(L("Sonra", "Later"))
+	if StaticPopup_Show then StaticPopup_Show("BAGFOREVER_RELOAD") end
+end
+
+StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"] = {
+	text = "",
+	button1 = "Purchase",
+	button2 = "Cancel",
+	OnAccept = function()
+		if not PurchaseSlot then
+			-- Forever's bank has tabs bought in Blizzard's own bank window.
+			Print(L("Banka sekmesi almak için bankacıyla Shift basılıyken konuşun; Blizzard'ın bankası açılır.",
+				"To buy a bank tab, hold Shift while talking to the banker to open Blizzard's bank."))
+		else
+			pcall(PurchaseSlot)
+			if C_Timer and C_Timer.After then
+				C_Timer.After(0.4, function()
+					if Store.atBank then
+						Store.scanBank()
+						if ns.UI and ns.UI.refreshBank then ns.UI.refreshBank(true) end
+					end
+				end)
+			end
+		end
+	end,
+	timeout = 0,
+	whileDead = false,
+	hideOnEscape = true,
+}
+
+function Core.askBuyBankSlot(cost)
+	if not Store.atBank then return end
+	if InCombatLockdown and InCombatLockdown() then
+		Print(L("Savaş sırasında banka slotu satın alınamaz.", "Cannot purchase a bank slot during combat."))
+		return
+	end
+	local money = (GetMoney and GetMoney()) or 0
+	if cost and money < cost then
+		Print(L("Yeni banka slotu için yeterli altınınız yok (", "Not enough gold for the next bank slot (")
+			.. P.formatMoney(cost, true) .. ").")
+		return
+	end
+	local d = StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"]
+	local priceStr = cost and P.formatMoney(cost, true) or ""
+	d.text = ns.T(L("Yeni banka çanta slotu satın alınsın mı?", "Purchase an additional bank bag slot?"))
+		.. (priceStr ~= "" and ("\n\n" .. priceStr) or "")
+	d.button1 = ns.T(L("Satın Al", "Purchase"))
+	d.button2 = ns.T(L("İptal", "Cancel"))
+	if StaticPopup_Show then StaticPopup_Show("BAGFOREVER_BUY_BANK_SLOT") end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Debounced bag & bank updates
+
+local function flushPendingBags(seq)
+	if seq and seq ~= bagFlushSeq then return end
+	local touchedInv, touchedBank = false, false
+	local copy = {}
+	for bag in pairs(pendingBags) do
+		copy[#copy + 1] = bag
+	end
+	wipe(pendingBags)
+	if #copy == 0 then return end
+
+	for i = 1, #copy do
+		local bag = copy[i]
+		Store.scanBag(bag)
+		if ns.isBankBag(bag) then
+			touchedBank = true
+		else
+			touchedInv = true
+		end
+	end
+
+	if ns.UI then
+		if touchedInv and ns.UI.refreshBags then ns.UI.refreshBags() end
+		if touchedBank and ns.UI.refreshBank then ns.UI.refreshBank() end
+		if (touchedInv or touchedBank) and ns.UI.refreshSearch then ns.UI.refreshSearch() end
+	end
+end
+
+-- True trailing debounce: bursts of 50+ BAG_UPDATE events during C_Container.SortBags() coalesce into ONE UI redraw!
+local function scheduleFlush(delay)
+	bagFlushSeq = bagFlushSeq + 1
+	local mySeq = bagFlushSeq
+	local wait = delay or 0.12
+	if sortCooldownUntil > now() then
+		wait = math.max(wait, 0.30)
+	end
+	if C_Timer and C_Timer.After then
+		C_Timer.After(wait, function() flushPendingBags(mySeq) end)
+	else
+		flushPendingBags(mySeq)
+	end
+end
+
+function Core.markSortBurst()
+	sortCooldownUntil = now() + 3.0
+end
+
+local function queueBag(bag)
+	if not ns.isTrackedBag(bag) then return end
+	pendingBags[bag] = true
+	scheduleFlush(0.12)
+end
+
+local function queueAllBankBags()
+	local bags = ns.getBankBags()
+	for i = 1, #bags do
+		queueBag(bags[i])
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Taint-free Blizzard bag & bank frame overrides (inspired by BagBrother/uiOverrides.lua)
+
+local function shouldReplaceBagID(bag)
+	if not db or type(bag) ~= "number" then return false end
+	if ns.isBankBag(bag) then
+		return (db.replaceBank and not Core.bankBypass) and true or false
+	end
+	return db.replaceBags and true or false
+end
+
+-- Holding Shift while talking to the banker opens Blizzard's own bank for that visit
+-- (Forever's account bank and bank tab purchases live there).
+local function bankBypassNow()
+	if Core.bankBypass then return true end
+	if IsShiftKeyDown and IsShiftKeyDown() then
+		Core.bankBypass = true
+	end
+	return Core.bankBypass and true or false
+end
+
+local function syncBlizzardBagParents()
+	if InCombatLockdown and InCombatLockdown() then return end
+	local defaultParent = ContainerFrameContainer or UIParent
+	local maxFrames = NUM_CONTAINER_FRAMES or 13
+	for i = 1, maxFrames do
+		local cf = _G["ContainerFrame" .. i]
+		if cf and cf.SetParent and cf.GetID then
+			local bag = cf:GetID()
+			if shouldReplaceBagID(bag) then
+				cf:SetParent(disabledParent)
+			elseif cf:GetParent() == disabledParent then
+				cf:SetParent(defaultParent)
+			end
+		end
+	end
+	-- Forever: with "Use Combined Bags" (or the gamepad UI) Blizzard opens one combined bag window instead.
+	local combined = ContainerFrameCombinedBags
+	if combined and combined.SetParent and disabledParent then
+		if db and db.replaceBags then
+			combined:SetParent(disabledParent)
+		elseif combined:GetParent() == disabledParent then
+			combined:SetParent(UIParent)
+		end
+	end
+end
+Core.syncBlizzardBagParents = syncBlizzardBagParents
+
+local function installOverrides()
+	if overridesInstalled or not hooksecurefunc then return end
+	overridesInstalled = true
+
+	local defaultParent = ContainerFrameContainer or UIParent
+	disabledParent = CreateFrame("Frame", nil, defaultParent)
+	disabledParent:SetAllPoints()
+	disabledParent:Hide()
+
+	tinyParent = CreateFrame("Frame", nil, UIParent)
+	tinyParent:SetScale(0.001)
+
+	local maxFrames = NUM_CONTAINER_FRAMES or 13
+	for i = 1, maxFrames do
+		local cf = _G["ContainerFrame" .. i]
+		if cf and cf.SetID then
+			pcall(hooksecurefunc, cf, "SetID", function(self, bag)
+				if InCombatLockdown and InCombatLockdown() then return end
+				if shouldReplaceBagID(bag) then
+					self:SetParent(disabledParent)
+				elseif self:GetParent() == disabledParent then
+					self:SetParent(defaultParent)
+				end
+			end)
+		end
+	end
+
+	local combined = ContainerFrameCombinedBags
+	if combined and combined.HookScript then
+		pcall(combined.HookScript, combined, "OnShow", function(self)
+			if InCombatLockdown and InCombatLockdown() then return end
+			if db and db.replaceBags and self:GetParent() ~= disabledParent then
+				self:SetParent(disabledParent)
+			end
+		end)
+	end
+
+	local function stackHas(pattern)
+		if not debugstack then return false end
+		local ok, s = pcall(debugstack, 2, 8, 0)
+		return ok and type(s) == "string" and s:find(pattern, 1, true) ~= nil
+	end
+
+	if ToggleAllBags then
+		pcall(hooksecurefunc, "ToggleAllBags", function()
+			if not db.replaceBags or stackHas("Manager") then return end
+			if ns.UI and ns.UI.toggleBags then ns.UI.toggleBags() end
+		end)
+	end
+	if ToggleBackpack then
+		pcall(hooksecurefunc, "ToggleBackpack", function()
+			if not db.replaceBags or stackHas("ToggleAllBags") or stackHas("Manager") then return end
+			if ns.UI and ns.UI.toggleBags then ns.UI.toggleBags() end
+		end)
+	end
+	if ToggleBag then
+		pcall(hooksecurefunc, "ToggleBag", function(bag)
+			if not shouldReplaceBagID(bag) then return end
+			if stackHas("OpenBackpack") or stackHas("ToggleBackpack") or stackHas("ToggleAllBags") or stackHas("Manager") then return end
+			if ns.isBankBag(bag) then
+				if ns.UI and ns.UI.toggleBank then ns.UI.toggleBank() end
+			else
+				if ns.UI and ns.UI.toggleBags then ns.UI.toggleBags() end
+			end
+		end)
+	end
+	if OpenAllBags then
+		pcall(hooksecurefunc, "OpenAllBags", function()
+			if not db.replaceBags then return end
+			if ns.UI and ns.UI.showBags then ns.UI.showBags() end
+		end)
+	end
+	if CloseAllBags then
+		pcall(hooksecurefunc, "CloseAllBags", function()
+			if not db.replaceBags then return end
+			if ns.UI and ns.UI.hideBags then ns.UI.hideBags() end
+		end)
+	end
+	if ShowUIPanel then
+		pcall(hooksecurefunc, "ShowUIPanel", function(panel)
+			if not (panel and panel.GetName and panel:GetName() == "BankFrame") then return end
+			if InCombatLockdown and InCombatLockdown() then return end
+			if db.replaceBank and not bankBypassNow() then
+				if not panel.__bfMoved then
+					panel.__bfMoved = true
+					panel.__bfOrigOnHide = panel:GetScript("OnHide")
+				end
+				panel:SetScript("OnHide", nil)
+				panel:SetParent(tinyParent)
+				if C_Timer and C_Timer.After then
+					C_Timer.After(0, function()
+						if not (InCombatLockdown and InCombatLockdown()) and panel:GetParent() == tinyParent then
+							panel:SetParent(disabledParent)
+						end
+					end)
+				end
+			elseif panel.__bfMoved then
+				-- Shift at the banker: put Blizzard's bank back on screen with its own OnHide.
+				panel.__bfMoved = nil
+				panel:SetScript("OnHide", panel.__bfOrigOnHide)
+				panel.__bfOrigOnHide = nil
+				panel:SetParent(UIParent)
+			end
+		end)
+	end
+	if HideUIPanel then
+		pcall(hooksecurefunc, "HideUIPanel", function(panel)
+			if panel and panel.GetName and panel:GetName() == "BankFrame" and db.replaceBank and not Core.bankBypass then
+				if ns.UI and ns.UI.hideBank then ns.UI.hideBank() end
+			end
+		end)
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Chat search & gold summary helpers
+
+function Core.printSearch(query)
+	query = strtrim(query or "")
+	if query == "" then
+		Print(L("Kullanım: /bagf <eşya adı>  (ör: /bagf silk)", "Usage: /bagf <item name>  (e.g. /bagf silk)"))
+		return
+	end
+	local results = Store.searchAllCharacters(query)
+	if #results == 0 then
+		Print(L("Hiçbir karakterde eşleşen eşya bulunamadı: ", "No matching items found on any character: ") .. query)
+		return
+	end
+	local curRealm = Store.current()
+	local maxShow = math.min(#results, 15)
+	Print(string.format(L("'%s' için %d eşya bulundu:", "'%s': found %d item(s):"), query, #results))
+	for i = 1, maxShow do
+		local item = results[i]
+		local _, _, _, hex = ns.qualityColor(item.quality)
+		local itemTitle = "|c" .. hex .. "[" .. item.name .. "]|r"
+		local parts = {}
+		for j = 1, #item.entries do
+			local e = item.entries[j]
+			local _, locText = P.formatLocations(e.bags, e.bank, e.equip, e.mail, L)
+			local who = ns.colorizeClass(e.name, e.class)
+			if not db.sameRealmOnly and e.realm ~= curRealm then
+				who = who .. "(" .. e.realm .. ")"
+			end
+			parts[#parts + 1] = who .. " (" .. locText .. ")"
+		end
+		Print("  " .. itemTitle .. " x" .. item.total .. " — " .. table.concat(parts, ", "))
+	end
+	if #results > maxShow then
+		Print(string.format(L("... ve %d eşya daha (/bagf ara %s ile pencereden gör)",
+			"... and %d more (use /bagf search %s to view in window)"), #results - maxShow, query))
+	end
+end
+
+function Core.printGold()
+	local data = Store.getAllMoney()
+	local curRealm = Store.current()
+	Print(L("Karakter altın özeti:", "Character gold summary:"))
+	for i = 1, #data.entries do
+		local e = data.entries[i]
+		local who = ns.colorizeClass(e.name, e.class)
+		if not db.sameRealmOnly and e.realm ~= curRealm then
+			who = who .. " (" .. e.realm .. ")"
+		end
+		Print("  " .. who .. ": " .. P.formatMoney(e.money, true))
+	end
+	Print(L("Toplam: ", "Total: ") .. P.formatMoney(data.total, true))
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Slash commands (/bagf, /bagforever)
+
+local function onSlash(raw)
+	local clean = strtrim(raw or "")
+	local cmd, rest = clean:match("^(%S*)%s*(.*)$")
+	cmd = (cmd or ""):lower()
+	rest = strtrim(rest or "")
+
+	if cmd == "" then
+		if ns.UI and ns.UI.toggleBags then ns.UI.toggleBags() else Print("v" .. ns.VERSION) end
+	elseif cmd == "bank" or cmd == "banka" then
+		if ns.UI and ns.UI.toggleBank then ns.UI.toggleBank() end
+	elseif cmd == "search" or cmd == "find" or cmd == "ara" or cmd == "bul" then
+		if ns.UI and ns.UI.openSearch then
+			ns.UI.openSearch(rest)
+		else
+			Core.printSearch(rest)
+		end
+	elseif cmd == "gold" or cmd == "altin" or cmd == "para" then
+		Core.printGold()
+	elseif cmd == "sort" or cmd == "duzenle" then
+		if ns.Sort and ns.Sort.run then
+			local isBank = (rest == "bank" or rest == "banka")
+			local useNative = (rest == "native" or rest == "fiziksel")
+			ns.Sort.run(isBank, useNative)
+		end
+	elseif cmd == "deljunk" or cmd == "copsil" then
+		if ns.Sort and ns.Sort.deleteNextCheapJunk then
+			ns.Sort.deleteNextCheapJunk()
+		end
+	elseif cmd == "fiyat" or cmd == "price" then
+		if rest == "" then
+			Print(string.format(L("Mevcut ucuz çöp fiyat eşiği: %s (Akıllı Loot: %s). Değiştirmek için: /bagf fiyat 1s",
+				"Current cheap junk price limit: %s (Smart Loot: %s). Change with: /bagf price 1s"),
+				P.formatMoney(db.lootMinPrice or 50, true),
+				db.lootFilterEnabled and L("Açık", "On") or L("Kapalı", "Off")))
+		else
+			local copper = P.parseMoneyInput(rest)
+			if copper then
+				db.lootMinPrice = copper
+				if ns.UI and ns.UI.refreshAll then ns.UI.refreshAll() end
+				Print(L("Ucuz çöp fiyat eşiği ayarlandı: ", "Cheap junk price limit set to: ") .. P.formatMoney(copper, true))
+			else
+				Print(L("Geçersiz fiyat. Örnek: /bagf fiyat 50c  veya  /bagf fiyat 1s", "Invalid price. Example: /bagf price 50c  or  /bagf price 1s"))
+			end
+		end
+	elseif cmd == "loot" then
+		if rest == "on" or rest == "ac" then
+			db.lootFilterEnabled = true
+		elseif rest == "off" or rest == "kapat" then
+			db.lootFilterEnabled = false
+		else
+			db.lootFilterEnabled = not db.lootFilterEnabled
+		end
+		if ns.Sort and ns.Sort.syncAutoLoot then ns.Sort.syncAutoLoot() end
+		Print(L("Akıllı Loot (eşik altı çöp alma): ", "Smart Loot (skip cheap junk): ")
+			.. (db.lootFilterEnabled and L("Açık", "On") or L("Kapalı", "Off"))
+			.. " (" .. P.formatMoney(db.lootMinPrice or 50, true) .. ")")
+	elseif cmd == "options" or cmd == "config" or cmd == "ayar" or cmd == "settings" then
+		if ns.UI and ns.UI.toggleSettings then ns.UI.toggleSettings() end
+	elseif cmd == "lang" or cmd == "dil" then
+		if rest == "tr" or rest == "en" then
+			db.lang, ns.lang = rest, rest
+			ns.setBindingNames()
+			Core.askReload()
+		else
+			Print(L("Kullanım: /bagf lang tr | en", "Usage: /bagf lang tr | en"))
+		end
+	elseif cmd == "harf" then
+		db.realLetters = not db.realLetters
+		ns.realLetters = db.realLetters
+		Print(L("Gerçek Türkçe harfler: ", "Native Turkish letters: ") .. tostring(db.realLetters))
+		if ns.UI and ns.UI.refreshAll then ns.UI.refreshAll() end
+	elseif cmd == "cols" or cmd == "sutun" then
+		local n = tonumber(rest)
+		if n and n >= 6 and n <= 16 then
+			db.columns = math.floor(n)
+			if ns.UI and ns.UI.refreshBags then ns.UI.refreshBags(true) end
+			Print(L("Çanta sütun sayısı: ", "Bag columns: ") .. db.columns)
+		else
+			Print(L("Kullanım: /bagf cols 6-16", "Usage: /bagf cols 6-16"))
+		end
+	elseif cmd == "log" then
+		local list = (db and db.log) or {}
+		if #list == 0 then
+			Print(L("Log boş.", "Log is empty."))
+		else
+			local start = math.max(1, #list - 19)
+			for i = start, #list do Print(list[i]) end
+		end
+	elseif cmd == "reset" then
+		db.bagPos, db.bankPos, db.searchPos = nil, nil, nil
+		if ns.UI and ns.UI.resetPositions then ns.UI.resetPositions() end
+		Print(L("Pencere konumları sıfırlandı.", "Window positions reset."))
+	elseif cmd == "help" or cmd == "yardim" then
+		Print(L("/bagf — çanta | /bagf bank — banka | /bagf sort — düzenle (junk alta) | /bagf copsil — ucuz çöp sil | /bagf loot — akıllı loot aç/kapat | /bagf fiyat 1s — eşik ayarla | /bagf ara [isim] | /bagf gold | /bagf lang tr|en",
+			"/bagf — bags | /bagf bank — bank | /bagf sort — sort by type (junk bottom) | /bagf deljunk — delete cheap junk | /bagf loot — toggle smart loot | /bagf price 1s — set limit | /bagf search [name] | /bagf gold | /bagf lang tr|en"))
+	else
+		-- Any other text searches directly across all characters in chat!
+		Core.printSearch(clean)
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Startup & Events
+
+on("PLAYER_LOGIN", function()
+	if type(BagForeverDB) ~= "table" then BagForeverDB = {} end
+	db = BagForeverDB
+	copyDefaults(db, ns.DEFAULTS)
+	-- Always replace Blizzard bags & bank (checkboxes intentionally removed)
+	db.replaceBags = true
+	db.replaceBank = true
+	-- One-time reset for earlier checkbox label that inverted realLetters
+	if not db.glyphFixV1 then
+		db.realLetters = false
+		db.glyphFixV1 = true
+	end
+	-- One-time reset so Smart Loot keeps loot window visible when cheap junk is skipped
+	if not db.lootCloseFixV1 then
+		db.lootCloseSkipped = false
+		db.lootCloseFixV1 = true
+	end
+	-- One-time reset so Keyring starts collapsed and opens when clicked in the bag bar
+	if not db.keyringDefaultOffV1 then
+		db.showKeyring = false
+		db.keyringDefaultOffV1 = true
+	end
+	-- One-time enable for 2-second auto-close of empty/skipped loot windows
+	if not db.lootClose2sV1 then
+		db.lootCloseSkipped = true
+		db.lootClose2sV1 = true
+	end
+	ns.lang = db.lang
+	ns.realLetters = db.realLetters
+	ns.setBindingNames()
+
+	Store.init(db)
+	if ns.Sort and ns.Sort.init then ns.Sort.init(db) end
+	if ns.Tooltip and ns.Tooltip.init then ns.Tooltip.init(db) end
+	installOverrides()
+	if SendMail and hooksecurefunc then
+		pcall(hooksecurefunc, "SendMail", function(recipient)
+			Store.onSendMail(recipient)
+		end)
+	end
+
+	on("ADDON_ACTION_BLOCKED", function(...) onBlocked("BLOCKED", ...) end)
+	on("ADDON_ACTION_FORBIDDEN", function(...) onBlocked("FORBIDDEN", ...) end)
+
+	on("BAG_UPDATE", function(bag) queueBag(bag) end)
+	on("BAG_CLOSED", function(bag) queueBag(bag) end)
+	on("BAG_UPDATE_DELAYED", function() scheduleFlush(0.15) end)
+	on("ITEM_LOCK_CHANGED", function(bag, slot)
+		if ns.UI and ns.UI.refreshLocks then ns.UI.refreshLocks(bag, slot) end
+	end)
+	on("BAG_UPDATE_COOLDOWN", function()
+		if ns.UI and ns.UI.refreshCooldowns then ns.UI.refreshCooldowns() end
+	end)
+
+	on("BANKFRAME_OPENED", function()
+		Store.atBank = true
+		Store.scanBank()
+		local bypass = bankBypassNow()
+		log("BANKFRAME_OPENED" .. (bypass and " (Shift: Blizzard bank)" or ""))
+		if bypass then
+			if ns.UI and ns.UI.showBags then ns.UI.showBags() end
+		elseif ns.UI and ns.UI.onBankOpened then
+			ns.UI.onBankOpened()
+		end
+	end)
+	on("PLAYERBANKSLOTS_CHANGED", function()
+		if Store.atBank then queueAllBankBags() end
+	end)
+	local function onBankBagSlotsChanged()
+		if Store.atBank then
+			Store.scanBank()
+			if ns.UI and ns.UI.refreshBank then ns.UI.refreshBank(true) end
+		end
+	end
+	on("PLAYERBANKBAGSLOTS_CHANGED", onBankBagSlotsChanged)
+	on("BAG_CONTAINER_UPDATE", onBankBagSlotsChanged)
+	on("BANK_BAG_SLOT_FLAGS_UPDATED", onBankBagSlotsChanged)
+	on("BANKFRAME_CLOSED", function()
+		if Store.atBank then Store.scanBank() end
+		Store.atBank = false
+		Core.bankBypass = false
+		log("BANKFRAME_CLOSED")
+		if ns.UI and ns.UI.onBankClosed then ns.UI.onBankClosed() end
+	end)
+
+	on("PLAYER_EQUIPMENT_CHANGED", function(slot)
+		Store.scanEquipSlot(slot)
+		if ns.UI and ns.UI.refreshSearch then ns.UI.refreshSearch() end
+	end)
+	on("PLAYER_MONEY", function()
+		Store.scanMoney()
+		if ns.UI and ns.UI.refreshMoney then ns.UI.refreshMoney() end
+	end)
+	on("PLAYER_LEVEL_UP", function(level)
+		Store.scanLevel(level)
+	end)
+	on("MAIL_INBOX_UPDATE", function()
+		Store.scanMail()
+		if ns.UI and ns.UI.refreshSearch then ns.UI.refreshSearch() end
+	end)
+	on("MAIL_SEND_SUCCESS", function()
+		Store.onMailSendSuccess()
+		if ns.UI and ns.UI.refreshSearch then ns.UI.refreshSearch() end
+	end)
+	on("MAIL_FAILED", function()
+		Store.onMailFailed()
+	end)
+	on("GET_ITEM_INFO_RECEIVED", function(itemID, success)
+		-- Fill in names for items we already keep; never add every item the client sees (AH, chat, other addons).
+		if success and itemID and db.items and db.items[tonumber(itemID)] then
+			Store.rememberItem(itemID)
+			if not itemInfoPending then
+				itemInfoPending = true
+				local finish = function()
+					itemInfoPending = false
+					if ns.UI and ns.UI.onItemInfoReceived then ns.UI.onItemInfoReceived() end
+				end
+				if C_Timer and C_Timer.After then
+					C_Timer.After(0.25, finish)
+				else
+					finish()
+				end
+			end
+		end
+	end)
+	on("LOOT_OPENED", function()
+		if ns.Sort and ns.Sort.onLootOpened then ns.Sort.onLootOpened() end
+	end)
+	on("LOOT_CLOSED", function()
+		if ns.Sort and ns.Sort.onLootClosed then ns.Sort.onLootClosed() end
+	end)
+	on("PLAYER_REGEN_DISABLED", function()
+		if ns.Sort and ns.Sort.stop then ns.Sort.stop() end
+	end)
+
+	-- Auto-open / auto-close convenience hooks (only outside combat)
+	on("MERCHANT_SHOW", function()
+		if ns.UI and ns.UI.viewCurrent then ns.UI.viewCurrent() end
+		if db.replaceBags and db.autoOpenAtVendor and ns.UI and ns.UI.showBags then ns.UI.showBags() end
+		if db.autoSellJunk and ns.Sort and ns.Sort.sellAllJunk then ns.Sort.sellAllJunk() end
+	end)
+	on("MERCHANT_CLOSED", function()
+		if db.replaceBags and db.autoOpenAtVendor and ns.UI and ns.UI.hideBags then ns.UI.hideBags() end
+	end)
+	on("MAIL_SHOW", function()
+		if db.replaceBags and db.autoOpenAtMail and ns.UI and ns.UI.showBags then ns.UI.showBags() end
+	end)
+	on("MAIL_CLOSED", function()
+		if db.replaceBags and db.autoOpenAtMail and ns.UI and ns.UI.hideBags then ns.UI.hideBags() end
+	end)
+	on("TRADE_SHOW", function()
+		if db.replaceBags and db.autoOpenAtTrade and ns.UI and ns.UI.showBags then ns.UI.showBags() end
+	end)
+	on("TRADE_CLOSED", function()
+		if db.replaceBags and db.autoOpenAtTrade and ns.UI and ns.UI.hideBags then ns.UI.hideBags() end
+	end)
+	on("PLAYER_ENTERING_WORLD", function()
+		Store.scanInventoryBags()
+		Store.scanMoney()
+		syncBlizzardBagParents()
+		if ns.UI and ns.UI.init then ns.UI.init(db) end
+	end)
+
+	SLASH_BAGFOREVER1 = "/bagf"
+	SLASH_BAGFOREVER2 = "/bagforever"
+	SlashCmdList["BAGFOREVER"] = onSlash
+	log("PLAYER_LOGIN v" .. ns.VERSION)
+end)
+
+function BagForever_Toggle()
+	if ns.UI and ns.UI.toggleBags then ns.UI.toggleBags() end
+end
+
+function BagForever_ToggleBank()
+	if ns.UI and ns.UI.toggleBank then ns.UI.toggleBank() end
+end
+
+function BagForever_ToggleSearch()
+	if ns.UI and ns.UI.toggleSearch then ns.UI.toggleSearch() end
+end
+
+function BagForever_SortBags()
+	if ns.Sort and ns.Sort.run then ns.Sort.run(false) end
+end
+
+function BagForever_DeleteCheapJunk()
+	if ns.Sort and ns.Sort.deleteNextCheapJunk then ns.Sort.deleteNextCheapJunk() end
+end
+
+function BagForever_OnAddonCompartmentClick(_, button)
+	if button == "RightButton" then
+		if ns.UI and ns.UI.toggleSearch then ns.UI.toggleSearch() end
+	else
+		if ns.UI and ns.UI.toggleBags then ns.UI.toggleBags() end
+	end
+end

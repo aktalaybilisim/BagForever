@@ -1,0 +1,17 @@
+<Bindings>
+	<Binding name="BAGFOREVER_TOGGLE" category="BINDING_HEADER_BAGFOREVER">
+		BagForever_Toggle()
+	</Binding>
+	<Binding name="BAGFOREVER_BANK" category="BINDING_HEADER_BAGFOREVER">
+		BagForever_ToggleBank()
+	</Binding>
+	<Binding name="BAGFOREVER_SEARCH" category="BINDING_HEADER_BAGFOREVER">
+		BagForever_ToggleSearch()
+	</Binding>
+	<Binding name="BAGFOREVER_SORT" category="BINDING_HEADER_BAGFOREVER">
+		BagForever_SortBags()
+	</Binding>
+	<Binding name="BAGFOREVER_DELJUNK" category="BINDING_HEADER_BAGFOREVER">
+		BagForever_DeleteCheapJunk()
+	</Binding>
+</Bindings>

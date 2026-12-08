@@ -1,0 +1,85 @@
+<p align="center"><img src="media/BagForever_logo-400.png" alt="Bag Forever" width="220"></p>
+
+# Bag Forever
+
+Version 0.1.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README](README.tr.md)
+
+**All your bags in one window, and every item on every character one search away.**
+
+Bag Forever puts your bags in one window and your bank in another, and remembers what each of your characters carries: bags, bank, equipped gear, mail and gold. Hover an item to see who has it, search for it on all your characters at once, or open your bank and your alts' bags from anywhere.
+
+<p align="center"><img src="media/shot_bags.png" alt="The Bag Forever bag window"></p>
+
+## Features
+
+### Bags and bank
+- **One bag window:** all your bags in one grid, with quality borders, quest items marked and a search box.
+- **Bag bar:** shows each bag's free slots. Click a bag to see only its slots; drag it or Shift + right-click it to swap or take it off. The Keyring opens from the bar too.
+- **Bank anywhere:** at the banker the bank window is live; anywhere else it shows what was there on your last visit. Buy a new bank bag slot from the window. Hold Shift when you open the banker to get Blizzard's own bank window instead.
+- **Opens with** the vendor, the bank and the mailbox, closes with Esc.
+
+<p align="center"><img src="media/shot_bank_tooltip.png" alt="Offline bank window next to the bags, with a tooltip showing the count on every character"></p>
+
+### All your characters
+- **Remembered for every character:** bags, bank, equipped gear, mail in your inbox, mail you sent to your alts, and gold. Open any alt's bags or bank with the Characters button.
+- **Counts in tooltips:** hover an item in your bags, a quest, a trade skill or a chat link to see how many each character has, where, and the total. Counts can be limited to this realm or to your faction.
+- **Search All Characters:** type an item name or ID and see every match with its count on each character. Click a row to open it on that character, Shift + click to link it in chat.
+- **Gold:** hover your gold to see every character's gold and the total.
+
+<p align="center"><img src="media/shot_search.png" alt="Search All Characters window"></p>
+
+### Sort, junk and loot
+- **Sort:** one click sorts by item type and fills up part stacks, with gray junk at the bottom. You can still drag items where you want them. Right-click the sort button to turn the visual sort on or off.
+- **Sell junk:** sell all gray items when you open a vendor (off until you turn it on).
+- **Del Junk:** deletes your cheapest gray item below the price limit (25c to 10s, or any value with `/bagf price`), one item per click.
+- **Smart Loot** (off until you turn it on): gray items worth less than the price limit stay in the corpse when you loot. Hold Shift to loot everything. The loot window can close by itself afterwards.
+
+Bag Forever sells and deletes only gray items, never quest items, and only when you ask.
+
+<p align="center"><img src="media/shot_settings.png" alt="Bag Forever settings"></p>
+
+## Commands
+
+| Command | Turkish alias | Action |
+|---|---|---|
+| `/bagf` | | Toggle the bags |
+| `/bagf bank` | `banka` | Toggle the bank (live at a banker, saved copy elsewhere) |
+| `/bagf search [name]` | `ara` | Open Search All Characters |
+| `/bagf <item name>` | | Print the counts on all characters in chat |
+| `/bagf gold` | `altin` | Print every character's gold |
+| `/bagf sort` | `duzenle` | Sort the bags (`/bagf sort bank` for the bank) |
+| `/bagf deljunk` | `copsil` | Delete the cheapest gray item below the price limit |
+| `/bagf price 1s` | `fiyat` | Set the price limit for Del Junk and Smart Loot |
+| `/bagf loot on\|off` | | Turn Smart Loot on or off |
+| `/bagf settings` | `ayar` | Open the settings |
+| `/bagf cols 6-16` | `sutun` | Set the number of bag columns |
+| `/bagf lang tr\|en` | `dil` | Switch the interface language |
+| `/bagf reset` | | Reset the window positions |
+| `/bagf log` | | Show the last errors |
+| `/bagf help` | `yardim` | List the commands |
+
+`/bagforever` works the same as `/bagf`. Key bindings for bags, bank, search, sort and Del Junk are in Esc > Key Bindings > Bag Forever.
+
+## Installation
+
+1. Download `BagForever-0.1.0.zip` from the [releases](https://github.com/aktalaybilisim/BagForever/releases) (or install it from CurseForge).
+2. Extract the `BagForever` folder into your client's `Interface\AddOns\` folder:
+   - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\BagForever`
+   - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\BagForever`
+3. Start the game. Log in once on each character and visit the bank and a mailbox, so Bag Forever knows what they have.
+
+## Development
+
+```powershell
+cd tools\test
+npm install   # first time only
+npm test
+npm run globals
+
+# Build the release zip (.release\BagForever-0.1.0.zip)
+powershell -NoProfile -File tools\package.ps1
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE).

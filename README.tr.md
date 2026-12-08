@@ -1,0 +1,85 @@
+<p align="center"><img src="media/BagForever_logo-400.png" alt="Bag Forever" width="220"></p>
+
+# Bag Forever
+
+Sürüm 0.1.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+
+**Bütün çantaların tek pencerede, her karakterindeki her eşya tek aramada.**
+
+Bag Forever çantalarını tek pencerede, bankanı ayrı bir pencerede toplar ve her karakterinin taşıdıklarını hatırlar: çanta, banka, üstündeki ekipman, posta ve altın. Bir eşyanın üzerine gelince kimde olduğunu görürsün; bir eşyayı bütün karakterlerinde birden arayabilir, bankanı ve diğer karakterlerinin çantalarını her yerden açabilirsin.
+
+<p align="center"><img src="media/shot_bags.png" alt="Bag Forever çanta penceresi"></p>
+
+## Özellikler
+
+### Çanta ve banka
+- **Tek çanta penceresi:** bütün çantaların tek bir ızgarada; kalite çerçeveleri, işaretli görev eşyaları ve bir arama kutusuyla.
+- **Çanta çubuğu:** her çantanın boş yerini gösterir. Bir çantaya tıklayınca yalnızca onun yuvaları görünür; sürükleyerek ya da Shift + sağ tıkla değiştirir veya çıkarırsın. Keyring de çubuktan açılır.
+- **Her yerden banka:** bankacıdayken banka penceresi canlıdır; başka her yerde son ziyaretinde orada olanları gösterir. Yeni banka çanta yuvasını pencereden satın alabilirsin. Blizzard'ın kendi banka penceresi için bankacıyı Shift'e basılı tutarak aç.
+- **Satıcı, banka ve posta kutusuyla** birlikte açılır, Esc ile kapanır.
+
+<p align="center"><img src="media/shot_bank_tooltip.png" alt="Çantanın yanında çevrimdışı banka penceresi ve her karakterdeki adedi gösteren ipucu"></p>
+
+### Bütün karakterlerin
+- **Her karakter için hatırlanır:** çanta, banka, üstündeki ekipman, gelen kutusundaki posta, diğer karakterlerine gönderdiğin posta ve altın. Characters düğmesiyle herhangi bir karakterin çantasını ya da bankasını aç.
+- **İpuçlarında adetler:** çantandaki, bir görevdeki, bir meslek penceresindeki ya da sohbetteki bir eşyanın üzerine gelince hangi karakterde kaç tane olduğunu, nerede durduğunu ve toplamı görürsün. Sayım bu realm ya da kendi tarafınla sınırlanabilir.
+- **Search All Characters:** bir eşya adı ya da ID yaz, her eşleşmeyi her karakterdeki adediyle gör. Bir satıra tıklayınca o karakterde açılır, Shift + tık sohbete bağlantısını koyar.
+- **Altın:** altınının üzerine gelince bütün karakterlerin altınını ve toplamı görürsün.
+
+<p align="center"><img src="media/shot_search.png" alt="Search All Characters penceresi"></p>
+
+### Düzenleme, çöp ve loot
+- **Düzenleme:** tek tıkla eşyalar türüne göre dizilir, yarım yığınlar birleşir, gri çöpler en alta iner. Eşyaları yine istediğin yere sürükleyebilirsin. Düzenleme düğmesine sağ tıklamak görsel sıralamayı açar ya da kapatır.
+- **Çöp satışı:** satıcıyı açınca bütün gri eşyaları satar (sen açana kadar kapalı).
+- **Del Junk:** fiyat sınırının (25c ile 10s arası, `/bagf fiyat` ile istediğin değer) altındaki en ucuz gri eşyayı siler, her tıkta bir eşya.
+- **Smart Loot** (sen açana kadar kapalı): fiyat sınırının altındaki gri eşyalar loot sırasında cesette kalır. Hepsini almak için Shift'e basılı tut. Loot penceresi ardından kendiliğinden kapanabilir.
+
+Bag Forever yalnızca gri eşyaları satar ve siler, görev eşyalarına hiç dokunmaz ve bunu yalnızca sen isteyince yapar.
+
+<p align="center"><img src="media/shot_settings.png" alt="Bag Forever ayarları"></p>
+
+## Komutlar
+
+| Komut | Türkçe karşılığı | Ne yapar |
+|---|---|---|
+| `/bagf` | | Çantayı aç/kapat |
+| `/bagf bank` | `banka` | Bankayı aç/kapat (bankacıda canlı, başka yerde kayıtlı hali) |
+| `/bagf search [isim]` | `ara` | Search All Characters'ı aç |
+| `/bagf <eşya adı>` | | Bütün karakterlerdeki adetleri sohbete yaz |
+| `/bagf gold` | `altin` | Her karakterin altınını yaz |
+| `/bagf sort` | `duzenle` | Çantayı düzenle (banka için `/bagf duzenle banka`) |
+| `/bagf deljunk` | `copsil` | Fiyat sınırının altındaki en ucuz gri eşyayı sil |
+| `/bagf price 1s` | `fiyat` | Del Junk ve Smart Loot için fiyat sınırını ayarla |
+| `/bagf loot on\|off` | `ac\|kapat` | Smart Loot'u aç ya da kapat |
+| `/bagf settings` | `ayar` | Ayarları aç |
+| `/bagf cols 6-16` | `sutun` | Çanta sütun sayısını ayarla |
+| `/bagf lang tr\|en` | `dil` | Arayüz dilini değiştir |
+| `/bagf reset` | | Pencere konumlarını sıfırla |
+| `/bagf log` | | Son hataları göster |
+| `/bagf help` | `yardim` | Komutları listele |
+
+`/bagforever` da `/bagf` ile aynı işi yapar. Çanta, banka, arama, düzenleme ve Del Junk için tuş atamaları Esc > Key Bindings > Bag Forever altındadır.
+
+## Kurulum
+
+1. `BagForever-0.1.0.zip` dosyasını [sürümler](https://github.com/aktalaybilisim/BagForever/releases) sayfasından indir (ya da CurseForge'dan kur).
+2. `BagForever` klasörünü oyunun `Interface\AddOns\` klasörüne çıkar:
+   - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\BagForever`
+   - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\BagForever`
+3. Oyunu başlat. Her karakterle bir kez girip bankaya ve bir posta kutusuna uğra, böylece Bag Forever neleri olduğunu öğrenir.
+
+## Geliştirme
+
+```powershell
+cd tools\test
+npm install   # yalnızca ilk sefer
+npm test
+npm run globals
+
+# Sürüm zip'ini oluştur (.release\BagForever-0.1.0.zip)
+powershell -NoProfile -File tools\package.ps1
+```
+
+## Lisans
+
+MIT, bkz. [LICENSE](LICENSE).

@@ -1,0 +1,10 @@
+node_modules/
+.release/
+*.zip
+*.bak
+.claude/
+.agent/
+.antigravity/
+graphify-out/
+Thumbs.db
+.DS_Store

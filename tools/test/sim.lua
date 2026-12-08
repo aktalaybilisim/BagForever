@@ -1,0 +1,640 @@
+-- Fake-game simulation for Bag Forever: tests WoW Forever identity, bag/bank/equip/mail scanning,
+-- outgoing mail alt sync, cross-character counts & search, tooltip injection, UI and combat lockdown safety.
+local dir, files, ADDON = "%DIR%", %FILES%, "%ADDON%"
+local clock = 1000
+local frames, sent, timers, combatCalls = {}, {}, {}, {}
+
+local function expect(ok, what)
+	if not ok then error("FAILED: " .. what, 2) end
+	print("  ok  " .. what)
+end
+
+local GUARDED = {
+	Show = true, Hide = true, SetShown = true, SetPoint = true, ClearAllPoints = true, SetSize = true,
+	SetWidth = true, SetHeight = true, SetScale = true, SetAttribute = true, SetParent = true, SetAllPoints = true,
+	StartMoving = true, StopMovingOrSizing = true, EnableMouse = true, SetFrameLevel = true, SetFrameStrata = true,
+	RegisterForClicks = true, SetAlpha = true,
+}
+local function guard(self, k)
+	if GUARDED[k] and rawget(self, "_protected") and InCombatLockdown and InCombatLockdown() then
+		combatCalls[#combatCalls + 1] = (rawget(self, "_name") or "frame") .. ":" .. k .. "\n" .. debug.traceback("", 3)
+	end
+end
+
+local function expectNoCombatViolations(what)
+	if #combatCalls > 0 then
+		error("FAILED: " .. (what or "combat lockdown violation") .. "\n" .. table.concat(combatCalls, "\n"), 2)
+	end
+	print("  ok  " .. (what or "no combat lockdown violations"))
+end
+
+local FIELDS = {
+	Text = true, TabSystem = true, NineSlice = true, Bg = true, TitleText = true, CloseButton = true,
+	icon = true, Count = true, Cooldown = true, Instructions = true, NewItemTexture = true,
+	BattlepayItemTexture = true, JunkIcon = true, IconQuestTexture = true, UpgradeIcon = true,
+	IconOverlay = true, IconBorder = true,
+}
+local frameStub
+local function frameMethod(k)
+	if k == "SetScript" then return function(self, ev, fn) self["_" .. ev] = fn end end
+	if k == "GetScript" then return function(self, ev) return self["_" .. ev] end end
+	if k == "HookScript" then return function(self, ev, fn)
+		local old = self["_" .. ev]
+		self["_" .. ev] = function(...) if old then old(...) end fn(...) end
+	end end
+	if k == "RegisterEvent" then return function(self, ev)
+		if ev == "BANK_BAG_SLOT_FLAGS_UPDATED" then error("Attempt to register unknown event '" .. tostring(ev) .. "'") end
+		self._events = self._events or {}; self._events[ev] = true
+	end end
+	if k == "UnregisterEvent" then return function(self, ev) if self._events then self._events[ev] = nil end end end
+	if k == "CreateTexture" or k == "CreateFontString" or k == "CreateAnimationGroup" then return function() return frameStub() end end
+	if k == "SetText" then return function(self, s) self._text = s; if self._OnTextChanged then self._OnTextChanged(self) end end end
+	if k == "GetText" then return function(self) return self._text or "" end end
+	if k == "SetChecked" then return function(self, v) self._checked = v and true or false end end
+	if k == "GetChecked" then return function(self) return self._checked end end
+	if k == "SetID" then return function(self, id) self._id = id end end
+	if k == "GetID" then return function(self) return self._id or 0 end end
+	if k == "SetAttribute" then return function(self, a, v) self["@" .. a] = v end end
+	if k == "GetAttribute" then return function(self, a) return self["@" .. a] end end
+	if k == "SetPoint" then return function(self, ...) self._pt = { ... } end end
+	if k == "GetPoint" then return function(self)
+		if self._pt then return unpack(self._pt) end
+		return "CENTER", nil, "CENTER", 0, 0
+	end end
+	if k == "GetParent" then return function(self) return rawget(self, "_parent") end end
+	if k == "SetParent" then return function(self, p) self._parent = p end end
+	if k == "SetMouseClickEnabled" then return function(self, v) self._clickEnabled = v and true or false end end
+	if k == "GetFrameLevel" then return function() return 1 end end
+	if k == "SetSize" then return function(self, w, h) self._w, self._h = w, h end end
+	if k == "SetWidth" then return function(self, w) self._w = w end end
+	if k == "SetHeight" then return function(self, h) self._h = h end end
+	if k == "GetWidth" then return function(self) return self._w or 100 end end
+	if k == "GetHeight" then return function(self) return self._h or 100 end end
+	if k == "IsShown" or k == "IsVisible" then return function(self) return self._shown ~= false end end
+	if k == "Show" then return function(self)
+		local was = self._shown ~= false
+		self._shown = true
+		if not was and self._OnShow then self._OnShow(self) end
+	end end
+	if k == "Hide" then return function(self)
+		local was = self._shown ~= false
+		self._shown = false
+		if was and self._OnHide then self._OnHide(self) end
+	end end
+	if k == "SetShown" then return function(self, v) if v then self:Show() else self:Hide() end end end
+	if k == "GetName" then return function(self) return self._name end end
+	if k == "GetCenter" then return function() return 100, 100 end end
+	if k == "GetEffectiveScale" then return function() return 1 end end
+	if FIELDS[k] or not k:match("^%u") then return nil end
+	return function() end
+end
+
+frameStub = function(name, parent)
+	local f = { _name = name, _parent = parent, _shown = true }
+	frames[#frames + 1] = f
+	return setmetatable(f, { __index = function(_, k)
+		local fn = frameMethod(k)
+		if type(fn) ~= "function" or not GUARDED[k] then return fn end
+		return function(self, ...) guard(self, k) return fn(self, ...) end
+	end })
+end
+
+local function fire(event, ...)
+	for _, f in ipairs(frames) do
+		if f._events and f._events[event] and f._OnEvent then f._OnEvent(f, event, ...) end
+	end
+end
+
+local function runTimers(rounds)
+	for _ = 1, rounds or 5 do
+		local now = timers
+		timers = {}
+		if #now == 0 then return end
+		for _, item in ipairs(now) do
+			if not item._cancelled then
+				local ok, err = pcall(item.fn, item)
+				if not ok then error("timer error: " .. tostring(err), 2) end
+			end
+		end
+	end
+end
+
+-- WoW 5.1 globals
+tinsert, tremove = table.insert, table.remove
+unpack = unpack or table.unpack
+format = string.format
+strmatch, strfind, strsub, strlower, strupper = string.match, string.find, string.sub, string.lower, string.upper
+function wipe(t) for k in pairs(t) do t[k] = nil end return t end
+function strtrim(s) return (tostring(s):gsub("^%s+", ""):gsub("%s+$", "")) end
+
+-- ---------------------------------------------------------------------------------------------
+-- Fake WoW Forever (1.60.1) environment
+
+WOW_PROJECT_ID = 18
+BACKPACK_CONTAINER, KEYRING_CONTAINER, BANK_CONTAINER = 0, -1, nil
+NUM_BAG_SLOTS, NUM_TOTAL_EQUIPPED_BAG_SLOTS, NUM_BANKBAGSLOTS, NUM_CONTAINER_FRAMES = 4, 5, 6, 13
+INVSLOT_LAST_EQUIPPED, HEARTHSTONE_ITEM_ID = 19, 6948
+ATTACHMENTS_MAX_RECEIVE, ATTACHMENTS_MAX_SEND = 12, 12
+
+Enum = {
+	GameRule = { RPRuleset = 1, HardcoreRuleset = 2, PvPRuleset = 3 },
+	LootSlotType = { None = 0, Item = 1, Money = 2, Currency = 3 },
+}
+C_GameRules = { IsGameRuleActive = function(rule) return rule == 3 end } -- PvP ruleset
+
+GetTime = function() return clock end
+time, date = os.time, os.date
+UIParent, Minimap = frameStub("UIParent"), frameStub("Minimap")
+UISpecialFrames, StaticPopupDialogs, SlashCmdList = {}, {}, {}
+BackdropTemplateMixin = {}
+InCombatLockdown = function() return false end
+issecretvalue = function() return false end
+HasKey = function() return true end
+
+-- Tooltip stub recording lines for verification
+local tipLines = {}
+GameTooltip = frameStub("GameTooltip")
+GameTooltip.AddLine = function(_, text) tipLines[#tipLines + 1] = tostring(text) end
+GameTooltip.AddDoubleLine = function(_, l, r) tipLines[#tipLines + 1] = tostring(l) .. " :: " .. tostring(r) end
+GameTooltip.SetOwner = function() end
+GameTooltip.SetHyperlink = function() end
+GameTooltip.ClearLines = function() wipe(tipLines) end
+
+CreateFrame = function(_, name, parent, template)
+	local f = frameStub(name, parent)
+	if name then _G[name] = f end
+	if type(template) == "string" and template:find("Secure") then
+		local p = f
+		while p and p ~= UIParent do rawset(p, "_protected", true); p = rawget(p, "_parent") end
+	end
+	return f
+end
+
+hooksecurefunc = function(tbl, name, fn)
+	if type(tbl) == "string" then name, fn, tbl = tbl, name, _G end
+	local old = tbl[name]
+	tbl[name] = function(...)
+		local r = old and { old(...) } or {}
+		fn(...)
+		return unpack(r)
+	end
+end
+
+C_Timer = {
+	After = function(_, fn) timers[#timers + 1] = { fn = fn } end,
+	NewTicker = function(_, fn) local h = { fn = fn, Cancel = function(self) self._cancelled = true end }; timers[#timers + 1] = h; return h end,
+}
+
+local chatOut = {}
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) chatOut[#chatOut + 1] = m; print("  [chat] " .. m) end }
+StaticPopup_Show = function(which) print("  [popup] " .. which) end
+
+-- Fake Blizzard container frames and functions
+for i = 1, NUM_CONTAINER_FRAMES do
+	_G["ContainerFrame" .. i] = frameStub("ContainerFrame" .. i, UIParent)
+end
+BankFrame = frameStub("BankFrame", UIParent)
+ContainerFrameCombinedBags = frameStub("ContainerFrameCombinedBags", UIParent) -- Forever "Use Combined Bags"
+ToggleAllBags = function() end
+ToggleBackpack = function() end
+ToggleBag = function() end
+OpenAllBags = function() end
+CloseAllBags = function() end
+ShowUIPanel = function() end
+HideUIPanel = function() end
+CloseBankFrame = function() end
+SendMail = function() end
+
+-- Fake items & bags
+local SILK_LINK = "|cffffffff|Hitem:4306::::::::60:::::::|h[Silk Cloth]|h|r"
+local WOOL_LINK = "|cffffffff|Hitem:2592::::::::60:::::::|h[Wool Cloth]|h|r"
+local STAFF_LINK = "|cff0070dd|Hitem:10844::::::::60:::::::|h[Spire of Hakkar]|h|r"
+local HEARTH_LINK = "|cffffffff|Hitem:6948::::::::60:::::::|h[Hearthstone]|h|r"
+local POT_LINK = "|cffffffff|Hitem:118::::::::60:::::::|h[Minor Healing Potion]|h|r"
+local JUNK_CHEAP_LINK = "|cff9d9d9d|Hitem:2934::::::::60:::::::|h[Ruined Pelt]|h|r"
+local JUNK_DEAR_LINK = "|cff9d9d9d|Hitem:3670::::::::60:::::::|h[Large Slimy Bone]|h|r"
+local QUEST_LINK = "|cffffffff|Hitem:99901::::::::60:::::::|h[Sealed Quest Letter]|h|r"
+local NOVALUE_GRAY_LINK = "|cff9d9d9d|Hitem:99902::::::::60:::::::|h[Cracked Keepsake]|h|r"
+
+-- GetItemInfo tuple: name, link, quality, iLvl, reqLvl, type, subType, maxStack, equipLoc, icon, sellPrice, classID, subClassID
+local ITEM_DB = {
+	[4306]  = { "Silk Cloth", SILK_LINK, 1, 1, 1, "Trade Goods", "Cloth", 20, "", "Interface\\Icons\\INV_Fabric_Silk_01", 150, 7, 5 },
+	[2592]  = { "Wool Cloth", WOOL_LINK, 1, 1, 1, "Trade Goods", "Cloth", 20, "", "Interface\\Icons\\INV_Fabric_Wool_01", 33, 7, 5 },
+	[10844] = { "Spire of Hakkar", STAFF_LINK, 3, 50, 45, "Weapon", "Staves", 1, "", "Interface\\Icons\\INV_Staff_32", 25000, 2, 10 },
+	[6948]  = { "Hearthstone", HEARTH_LINK, 1, 1, 1, "Miscellaneous", "Other", 1, "", "Interface\\Icons\\INV_Misc_Rune_01", 0, 15, 0 },
+	[118]   = { "Minor Healing Potion", POT_LINK, 1, 5, 1, "Consumable", "Potion", 5, "", "Interface\\Icons\\INV_Potion_49", 5, 0, 1 },
+	[2934]  = { "Ruined Pelt", JUNK_CHEAP_LINK, 0, 1, 1, "Miscellaneous", "Junk", 10, "", "Interface\\Icons\\INV_Misc_Pelt_Wolf_Ruin_04", 5, 15, 0 },
+	[3670]  = { "Large Slimy Bone", JUNK_DEAR_LINK, 0, 25, 1, "Miscellaneous", "Junk", 10, "", "Interface\\Icons\\INV_Misc_Bone_01", 120, 15, 0 },
+	[99902] = { "Cracked Keepsake", NOVALUE_GRAY_LINK, 0, 1, 1, "Miscellaneous", "Junk", 1, "", "Interface\\Icons\\INV_Misc_Gem_01", 0, 15, 0 },
+	[99901] = { "Sealed Quest Letter", QUEST_LINK, 1, 1, 1, "Quest", "Quest", 1, "", "Interface\\Icons\\INV_Letter_15", 0, 12, 0 },
+}
+GetItemInfo = function(arg)
+	local id = type(arg) == "number" and arg or tonumber(tostring(arg):match("item:(%d+)"))
+	local d = id and ITEM_DB[id]
+	if d then return unpack(d) end
+end
+GetItemIcon = function(id) return ITEM_DB[id] and ITEM_DB[id][10] or "Interface\\Icons\\INV_Misc_QuestionMark" end
+
+local fakeBags
+local cursorItem = nil
+CursorHasItem = function() return cursorItem ~= nil end
+GetCursorInfo = function()
+	local it = cursorItem and fakeBags[cursorItem.bag].items[cursorItem.slot]
+	if it then return "item", it.itemID, it.hyperlink end
+end
+ClearCursor = function() cursorItem = nil end
+DeleteCursorItem = function()
+	if not cursorItem then return end
+	fakeBags[cursorItem.bag].items[cursorItem.slot] = nil
+	cursorItem = nil
+end
+
+local cvars = { autoLootDefault = "1" }
+GetCVar = function(k) return cvars[k] end
+SetCVar = function(k, v) cvars[k] = tostring(v) end
+
+local bankSlotsPurchased = 1
+local bankSlotBoughtCount = 0
+GetNumBankSlots = function() return bankSlotsPurchased, bankSlotsPurchased >= 6 end
+GetBankSlotCost = function(n) return (n + 1) * 10000 end
+PurchaseSlot = function()
+	bankSlotBoughtCount = bankSlotBoughtCount + 1
+	bankSlotsPurchased = bankSlotsPurchased + 1
+	fire("PLAYERBANKBAGSLOTS_CHANGED")
+end
+PickupBagFromSlot = function() end
+PutItemInBag = function() end
+
+local fakeLoot, lootedSlots, lootClosed = {}, {}, false
+GetNumLootItems = function() return #fakeLoot end
+GetLootSlotType = function(i) return fakeLoot[i] and fakeLoot[i].slotType or 0 end
+GetLootSlotInfo = function(i)
+	local l = fakeLoot[i]
+	if not l then return end
+	return nil, l.name, l.qty, nil, l.quality, false, l.isQuest
+end
+GetLootSlotLink = function(i) return fakeLoot[i] and fakeLoot[i].link end
+LootSlot = function(i) lootedSlots[#lootedSlots + 1] = i end
+CloseLoot = function() lootClosed = true end
+
+fakeBags = {
+	[0] = { size = 20, items = {
+		[1] = { itemID = 4306, stackCount = 20, hyperlink = SILK_LINK, iconFileID = ITEM_DB[4306][10], quality = 1 },
+		[2] = { itemID = 4306, stackCount = 20, hyperlink = SILK_LINK, iconFileID = ITEM_DB[4306][10], quality = 1 },
+	} },
+	[1] = { size = 12, items = {
+		[1] = { itemID = 2592, stackCount = 20, hyperlink = WOOL_LINK, iconFileID = ITEM_DB[2592][10], quality = 1 },
+	} },
+	[5] = { size = 8, items = {} }, -- Forever Reagent Bag
+	[-1] = { size = 32, items = { [1] = { itemID = 7146, stackCount = 1, hyperlink = "|cffffffff|Hitem:7146::::::::60:::::::|h[The Scarlet Key]|h|r", iconFileID = "Interface\\Icons\\INV_Misc_Key_01", quality = 1 } } }, -- Forever Keyring (-1)
+	[6] = { size = 24, items = { -- Forever Bank Tab 1
+		[1] = { itemID = 4306, stackCount = 20, hyperlink = SILK_LINK, iconFileID = ITEM_DB[4306][10], quality = 1 },
+		[2] = { itemID = 4306, stackCount = 20, hyperlink = SILK_LINK, iconFileID = ITEM_DB[4306][10], quality = 1 },
+		[3] = { itemID = 4306, stackCount = 20, hyperlink = SILK_LINK, iconFileID = ITEM_DB[4306][10], quality = 1 },
+	} },
+}
+
+C_Container = {
+	GetContainerNumSlots = function(b) return fakeBags[b] and fakeBags[b].size or 0 end,
+	GetContainerNumFreeSlots = function(b)
+		local bd = fakeBags[b]
+		if not bd then return 0, 0 end
+		local used = 0
+		for _ in pairs(bd.items) do used = used + 1 end
+		return bd.size - used, 0
+	end,
+	GetContainerItemInfo = function(b, s) return fakeBags[b] and fakeBags[b].items[s] end,
+	ContainerIDToInventoryID = function(b) return b > 0 and (19 + b) or nil end,
+	PickupContainerItem = function(b, s)
+		if not cursorItem then
+			if fakeBags[b] and fakeBags[b].items[s] then
+				cursorItem = { bag = b, slot = s }
+			end
+		else
+			local sb, ss = cursorItem.bag, cursorItem.slot
+			local src = fakeBags[sb].items[ss]
+			local dst = fakeBags[b].items[s]
+			if src and dst and src.itemID == dst.itemID then
+				local maxS = ITEM_DB[src.itemID] and ITEM_DB[src.itemID][8] or 1
+				local move = math.min(src.stackCount, maxS - dst.stackCount)
+				if move > 0 then
+					dst.stackCount = dst.stackCount + move
+					src.stackCount = src.stackCount - move
+					if src.stackCount <= 0 then fakeBags[sb].items[ss] = nil end
+					cursorItem = nil
+					return
+				end
+			end
+			fakeBags[b].items[s] = src
+			fakeBags[sb].items[ss] = dst
+			cursorItem = nil
+		end
+	end,
+}
+
+GetInventoryItemLink = function(_, slot) if slot == 16 then return STAFF_LINK end end
+GetInventoryItemCount = function(_, slot) return slot == 16 and 1 or 0 end
+GetMoney = function() return 254320 end
+UnitFullName = function() return "Aren", "Stormfeather" end
+UnitName = function() return "Aren" end
+UnitClass = function() return "Mage", "MAGE" end
+UnitFactionGroup = function() return "Horde" end
+UnitLevel = function() return 60 end
+GetSendMailItemLink = function(i) if i == 1 then return SILK_LINK end end
+GetSendMailItem = function(i) if i == 1 then return "Silk Cloth", nil, nil, 10 end end
+
+-- Pre-seed an alt character in SavedVariables to simulate multi-character shared memory
+BagForeverDB = {
+	lang = "tr",
+	realms = {
+		PvP = {
+			["Demir Kaya"] = {
+				name = "Demir Kaya",
+				realm = "PvP",
+				class = "WARRIOR",
+				faction = "Horde",
+				level = 58,
+				money = 120000,
+				bags = { [0] = { size = 16, items = { [1] = "4306;15" } } },
+				bank = { [-1] = { size = 24, items = { [1] = "4306;20" } } },
+				equip = {},
+				mail = {},
+			},
+		},
+	},
+	items = {},
+}
+
+-- ---------------------------------------------------------------------------------------------
+-- Load addon files in TOC order
+
+local ns = {}
+for _, f in ipairs(files) do
+	local chunk, err = loadfile(dir .. "/" .. f)
+	if not chunk then error("load " .. f .. ": " .. tostring(err)) end
+	chunk(ADDON, ns)
+end
+fire("ADDON_LOADED", ADDON)
+fire("PLAYER_LOGIN")
+fire("PLAYER_ENTERING_WORLD", true, false)
+runTimers()
+
+-- ---------------------------------------------------------------------------------------------
+-- Scenarios
+
+-- 1. WoW Forever identity & bag classification (Reagent = 5, Keyring = -1 last, Bank = 6+)
+local realm, charKey = ns.Store.current()
+expect(realm == "PvP", "WoW Forever ruleset realm detected as PvP")
+expect(charKey == "Aren Stormfeather", "WoW Forever full name (First Surname) detected")
+expect(ns.isReagentBag(5, 0) == true, "Bag 5 detected as Reagent bag")
+expect(ns.isKeyBag(-1, 0) == true and ns.isBankBag(-1) == false, "Keyring (-1) not confused with Bank on Forever")
+local invOrder = ns.getInventoryBags(true)
+expect(invOrder[#invOrder] == -1 and invOrder[#invOrder - 1] == 5, "Inventory order puts Reagent then Keyring last")
+
+-- 2. Initial bag + equip + gold scan
+local c1 = ns.Store.getItemCounts(4306)
+expect(c1.total == 75, "Silk Cloth initial total = 40 (Aren bags) + 35 (Demir bags+bank) = 75")
+
+-- 3. Bank open + scan + bank close
+fire("BANKFRAME_OPENED")
+runTimers()
+expect(ns.Store.atBank == true, "Store.atBank is true when bank opened")
+fire("BANKFRAME_CLOSED")
+expect(ns.Store.atBank == false, "Store.atBank is false after bank closed")
+local c2 = ns.Store.getItemCounts(4306)
+expect(c2.total == 135, "Silk Cloth after bank scan = 100 (Aren) + 35 (Demir) = 135")
+
+-- 4. Outgoing mail to alt immediately updates alt's mail memory
+SendMail("Demir Kaya", "Silk", "")
+fire("MAIL_SEND_SUCCESS")
+local c3 = ns.Store.getItemCounts(4306)
+expect(c3.total == 145, "Silk Cloth after mailing 10 to alt = 145 total")
+local demirEntry
+for _, e in ipairs(c3.entries) do if e.name == "Demir Kaya" then demirEntry = e end end
+expect(demirEntry and demirEntry.bags == 15 and demirEntry.bank == 20 and demirEntry.mail == 10,
+	"Demir Kaya breakdown is 15 bags + 20 bank + 10 mail")
+
+-- 5. Cross-character search engine
+local res = ns.Store.searchAllCharacters("silk")
+expect(#res == 1 and res[1].itemID == 4306 and res[1].total == 145, "searchAllCharacters('silk') returns 145 Silk Cloth")
+
+-- 6. Slash command chat search & gold summary
+wipe(chatOut)
+SlashCmdList["BAGFOREVER"]("silk")
+expect(#chatOut >= 2, "/bagf silk prints cross-character results to chat")
+local goldInfo = ns.Store.getAllMoney()
+expect(goldInfo.total == 374320, "getAllMoney sums gold across both characters (374320c)")
+
+-- 7. Tooltip injection
+wipe(tipLines)
+ns.Tooltip.appendCounts(GameTooltip, SILK_LINK, 4306)
+expect(#tipLines >= 5, "Tooltip appends Bag Forever header, 2 characters, and Total line")
+
+-- 8. UI open bags, offline bank, search window, keyring collapsed by default, and combat lockdown safety
+ns.UI.showBags()
+expect(_G.BagForeverBagFrame:IsShown(), "Unified bag window opens")
+expect(ns.Core.db().showKeyring == false and _G.BagForeverBagFrame._slotsByBag[-1] == nil,
+	"Keyring starts collapsed by default until clicked in the bag bar")
+ns.UI.showBank()
+expect(_G.BagForeverBankFrame:IsShown(), "Offline bank window opens away from banker")
+ns.UI.openSearch("silk")
+expect(_G.BagForeverSearchFrame:IsShown(), "All-characters search window opens")
+
+InCombatLockdown = function() return true end
+fire("BAG_UPDATE", 0)
+runTimers()
+ns.UI.refreshBags(true)
+ns.Sort.run(false)
+ns.Sort.deleteNextCheapJunk()
+expectNoCombatViolations("Bag update, sort and delete in combat cause zero protected calls")
+InCombatLockdown = function() return false end
+fire("PLAYER_REGEN_ENABLED")
+
+-- 9. Zero-lag Sort: instant visual type grouping (0 server moves) + minimal partial-stack-only merge + free manual drag
+fakeBags[0].items = {
+	[1] = { itemID = 2934, stackCount = 1, hyperlink = JUNK_CHEAP_LINK, iconFileID = ITEM_DB[2934][10], quality = 0 }, -- Cheap Junk (5c)
+	[3] = { itemID = 4306, stackCount = 10, hyperlink = SILK_LINK, iconFileID = ITEM_DB[4306][10], quality = 1 },     -- Partial stack 1
+	[5] = { itemID = 6948, stackCount = 1, hyperlink = HEARTH_LINK, iconFileID = ITEM_DB[6948][10], quality = 1 },    -- Hearthstone
+	[7] = { itemID = 99901, stackCount = 1, hyperlink = QUEST_LINK, iconFileID = ITEM_DB[99901][10], quality = 1 },   -- Quest starter item
+}
+fakeBags[1].items = {
+	[1] = { itemID = 118, stackCount = 3, hyperlink = POT_LINK, iconFileID = ITEM_DB[118][10], quality = 1 },         -- Consumable
+	[2] = { itemID = 4306, stackCount = 10, hyperlink = SILK_LINK, iconFileID = ITEM_DB[4306][10], quality = 1 },     -- Partial stack 2
+	[4] = { itemID = 3670, stackCount = 1, hyperlink = JUNK_DEAR_LINK, iconFileID = ITEM_DB[3670][10], quality = 0 }, -- Dear Junk (120c)
+}
+C_Container.GetContainerItemQuestInfo = function(b, s)
+	local it = fakeBags[b] and fakeBags[b].items[s]
+	if it and it.itemID == 99901 then return { isQuestItem = true, questID = 777, isActive = false } end
+	return { isQuestItem = false }
+end
+local nativeSortCalled = 0
+C_Container.SortBags = function() nativeSortCalled = nativeSortCalled + 1 end
+-- Default instant sort merges ONLY partial stacks (never calls slow/buggy C_Container.SortBags)
+ns.Sort.run(false)
+runTimers(10)
+expect(nativeSortCalled == 0, "Default instant sort never calls heavy C_Container.SortBags()")
+expect(fakeBags[0].items[3] and fakeBags[0].items[3].itemID == 4306 and fakeBags[0].items[3].stackCount == 20, "Instant sort merges partial Silk Cloth stacks into 20")
+expect(fakeBags[0].items[5] and fakeBags[0].items[5].itemID == 6948, "Instant sort does not shuffle non-stack slots")
+-- Visual sort renders Junk in its own bottom section without moving physical items
+ns.UI.refreshBags(true)
+local junkBtn = _G.BagForeverBagFrame._slotsByBag[0][1]
+local hearthBtn = _G.BagForeverBagFrame._slotsByBag[0][5]
+local emptyBtnBefore = _G.BagForeverBagFrame._slotsByBag[0][12]
+local questBtn = _G.BagForeverBagFrame._slotsByBag[0][7]
+expect(junkBtn and hearthBtn and junkBtn._pt and hearthBtn._pt and junkBtn._pt[5] < hearthBtn._pt[5],
+	"Visual type sort places Junk below Hearthstone with zero server moves")
+expect(questBtn and questBtn._questMist and questBtn._questMist:IsShown() and questBtn._questGlow and questBtn._questGlow:IsShown() and questBtn._questBang and questBtn._questBang:IsShown(),
+	"Quest starter item displays subtle yellow mist glow and exclamation badge")
+-- Manual drag-and-drop: moving Hearthstone from (0,5) to empty (0,12) keeps it at (0,12)'s visual cell!
+local targetX, targetY = emptyBtnBefore._pt[4], emptyBtnBefore._pt[5]
+fakeBags[0].items[12] = fakeBags[0].items[5]
+fakeBags[0].items[5] = nil
+ns.UI.refreshBags(true)
+local movedBtn = _G.BagForeverBagFrame._slotsByBag[0][12]
+expect(movedBtn and movedBtn._info and movedBtn._info.itemID == 6948 and movedBtn._pt[4] == targetX and movedBtn._pt[5] == targetY,
+	"Manual drag-and-drop keeps moved item in target empty slot instead of snapping back")
+-- Explicit native physical sort still works if specifically requested
+ns.Sort.run(false, true)
+expect(nativeSortCalled == 1, "Explicit physical sort calls C_Container.SortBags() once")
+
+-- 9b. Bank bag slot purchase UI & PurchaseSlot flow
+fire("BANKFRAME_OPENED")
+runTimers()
+expect(_G.BagForeverBankFrame._buySlotBtn and _G.BagForeverBankFrame._buySlotBtn:IsShown(),
+	"Bank window shows Buy Slot button when live at banker with unpurchased slots")
+ns.Core.askBuyBankSlot(20000)
+StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"].OnAccept()
+expect(bankSlotBoughtCount == 1 and bankSlotsPurchased == 2,
+	"Confirming Buy Bank Slot popup calls PurchaseSlot() and updates purchased count")
+fire("BANKFRAME_CLOSED")
+
+-- 10. Smart Loot Filter skips cheap junk (< 50c) and loots money, expensive junk (>= 50c) and white items
+local db = ns.Core.db()
+db.lootMinPrice = 50
+db.lootFilterEnabled = true
+ns.Sort.syncAutoLoot()
+expect(cvars.autoLootDefault == "0", "Smart Loot temporarily disables native autoLootDefault to filter slots")
+fakeLoot = {
+	{ slotType = 2, name = "12 Copper", qty = 1, quality = 1, isQuest = false },
+	{ slotType = 1, name = "Ruined Pelt", qty = 1, quality = 0, link = JUNK_CHEAP_LINK, isQuest = false },
+	{ slotType = 1, name = "Large Slimy Bone", qty = 1, quality = 0, link = JUNK_DEAR_LINK, isQuest = false },
+	{ slotType = 1, name = "Silk Cloth", qty = 2, quality = 1, link = SILK_LINK, isQuest = false },
+}
+wipe(lootedSlots); lootClosed = false
+fire("LOOT_CLOSED")
+fire("LOOT_OPENED")
+runTimers()
+expect(#lootedSlots == 3 and lootedSlots[1] == 4 and lootedSlots[2] == 3 and lootedSlots[3] == 1, "Smart Loot loots slots 4, 3, 1 and skips cheap junk slot 2 on LOOT_OPENED")
+expect(lootClosed == true, "Smart Loot auto-closes empty/skipped loot window after 1s by default")
+-- Closing early (LOOT_CLOSED) cancels pending 1s timer so it never closes a later loot window
+lootClosed = false
+fire("LOOT_OPENED")
+fire("LOOT_CLOSED")
+runTimers()
+expect(lootClosed == false, "LOOT_CLOSED cancels pending 1s close timer cleanly")
+-- Empty loot window also auto-closes after 1s
+local savedLoot = fakeLoot
+fakeLoot = {}
+lootClosed = false
+fire("LOOT_OPENED")
+runTimers()
+expect(lootClosed == true, "Empty loot window auto-closes after 1s")
+fakeLoot = savedLoot
+-- Holding Shift bypasses Smart Loot so the normal Blizzard loot window opens cleanly
+wipe(lootedSlots); lootClosed = false
+fire("LOOT_CLOSED")
+IsShiftKeyDown = function() return true end
+fire("LOOT_OPENED")
+runTimers()
+IsShiftKeyDown = function() return false end
+expect(#lootedSlots == 0 and lootClosed == false, "Holding Shift bypasses Smart Loot so loot window stays open")
+
+-- 11. Hardware-safe cheap junk deletion removes only < 50c junk (Ruined Pelt) and keeps 120c junk
+local cheapList = ns.Sort.listCheapJunk()
+expect(#cheapList == 1 and cheapList[1].itemID == 2934, "listCheapJunk finds only Ruined Pelt (5c < 50c)")
+local delOk = ns.Sort.deleteNextCheapJunk()
+expect(delOk == true and fakeBags[0].items[1] == nil, "deleteNextCheapJunk deletes Ruined Pelt")
+expect(fakeBags[1].items[4] and fakeBags[1].items[4].itemID == 3670, "deleteNextCheapJunk keeps Large Slimy Bone (120c >= 50c)")
+
+-- 12. Review fixes
+-- 12a. Only the bags we show are saved: Forever account bank tabs and other containers are ignored
+expect(ns.isTrackedBag(0) and ns.isTrackedBag(5) and ns.isTrackedBag(-1) and ns.isTrackedBag(6),
+	"isTrackedBag accepts backpack, reagent bag, keyring and bank tab 6")
+expect(not ns.isTrackedBag(15) and not ns.isTrackedBag(-4) and not ns.isTrackedBag(nil),
+	"isTrackedBag rejects account bank tab 15, container -4 and nil")
+
+-- 12b. Forever's combined bag window is parked under the hidden parent, and again whenever it shows
+local combinedParent = ContainerFrameCombinedBags:GetParent()
+expect(combinedParent and combinedParent ~= UIParent and combinedParent:IsShown() == false,
+	"ContainerFrameCombinedBags is moved under the hidden parent at login")
+ContainerFrameCombinedBags:SetParent(UIParent)
+ContainerFrameCombinedBags:Hide()
+ContainerFrameCombinedBags:Show()
+expect(ContainerFrameCombinedBags:GetParent() == combinedParent,
+	"ContainerFrameCombinedBags OnShow moves it back under the hidden parent")
+
+-- 12c. Offline bank: every slot, empty ones too, is covered and ignores clicks; live bank enables clicks again
+ns.UI.showBank()
+local offBtn = _G.BagForeverBankFrame._slotsByBag[6] and _G.BagForeverBankFrame._slotsByBag[6][4]
+expect(offBtn and offBtn._info == nil and offBtn._cached == true and offBtn._clickEnabled == false,
+	"Offline bank: empty slot is marked saved and its clicks are disabled")
+offBtn._OnEnter(offBtn)
+expect(_G.BagForeverDummySlot and _G.BagForeverDummySlot:IsShown() and _G.BagForeverDummySlot._target == offBtn,
+	"Offline bank: hovering an empty saved slot puts the click cover over it")
+_G.BagForeverDummySlot._OnLeave(_G.BagForeverDummySlot)
+fire("BANKFRAME_OPENED")
+runTimers()
+expect(offBtn._cached == false and offBtn._clickEnabled == true, "Live bank: the same slot takes clicks again")
+
+-- 12d. Without Shift the Blizzard bank is hidden; holding Shift at the banker keeps Blizzard's bank
+ShowUIPanel(BankFrame)
+runTimers()
+expect(BankFrame:GetParent() ~= UIParent and ns.Core.bankBypass ~= true, "Without Shift, Blizzard's bank frame is moved off screen")
+fire("BANKFRAME_CLOSED")
+_G.BagForeverBankFrame:Hide()
+IsShiftKeyDown = function() return true end
+fire("BANKFRAME_OPENED")
+IsShiftKeyDown = function() return false end
+ShowUIPanel(BankFrame)
+runTimers()
+expect(ns.Core.bankBypass == true and BankFrame:GetParent() == UIParent and not _G.BagForeverBankFrame:IsShown(),
+	"Shift at the banker opens Blizzard's bank and leaves ours closed")
+fire("BANKFRAME_CLOSED")
+expect(ns.Core.bankBypass == false, "Closing the bank ends the Shift bypass")
+
+-- 12e. Master loot leaves the loot window to Blizzard
+GetLootMethod = function() return "master" end
+wipe(lootedSlots); lootClosed = false
+fire("LOOT_CLOSED")
+fire("LOOT_OPENED")
+runTimers()
+GetLootMethod = nil
+expect(#lootedSlots == 0 and lootClosed == false, "Smart Loot does nothing under master loot")
+
+-- 12f. Del Junk skips grays with no sell price and refuses to delete when the cursor holds another item
+fakeBags[0].items[1] = { itemID = 2934, stackCount = 1, hyperlink = JUNK_CHEAP_LINK, iconFileID = ITEM_DB[2934][10], quality = 0 }
+fakeBags[0].items[2] = { itemID = 99902, stackCount = 1, hyperlink = NOVALUE_GRAY_LINK, iconFileID = ITEM_DB[99902][10], quality = 0 }
+local junkList = ns.Sort.listCheapJunk()
+expect(#junkList == 1 and junkList[1].itemID == 2934, "listCheapJunk skips a gray item with no sell price")
+expect(fakeBags[0].items[3] and fakeBags[0].items[3].itemID == 4306, "Silk Cloth is in backpack slot 3 for the cursor test")
+local realPickup = C_Container.PickupContainerItem
+C_Container.PickupContainerItem = function() realPickup(0, 3) end -- the game hands us a different item
+local wrongDel = ns.Sort.deleteNextCheapJunk()
+C_Container.PickupContainerItem = realPickup
+expect(wrongDel == false and fakeBags[0].items[3] and fakeBags[0].items[1] and not CursorHasItem(),
+	"Del Junk deletes nothing and clears the cursor when it holds a different item")
+expect(ns.Sort.deleteNextCheapJunk() == true and fakeBags[0].items[1] == nil and fakeBags[0].items[2],
+	"Del Junk then deletes Ruined Pelt and keeps the no-value gray")
+
+-- 12g. "/bagf sil" is a search now, not a delete
+fakeBags[0].items[1] = { itemID = 2934, stackCount = 1, hyperlink = JUNK_CHEAP_LINK, iconFileID = ITEM_DB[2934][10], quality = 0 }
+SlashCmdList["BAGFOREVER"]("sil")
+expect(fakeBags[0].items[1] and fakeBags[0].items[1].itemID == 2934, "/bagf sil no longer deletes junk")
+
+-- 12h. Hovering an item nobody has does not add it to the saved item list
+local NOBODY_LINK = "|cffffffff|Hitem:12345::::::::60:::::::|h[Nobody's Item]|h|r"
+ns.Tooltip.appendCounts(GameTooltip, NOBODY_LINK, 12345)
+fire("GET_ITEM_INFO_RECEIVED", 12345, true)
+expect(ns.Core.db().items[12345] == nil, "Items nobody owns are not saved from tooltips or item info")
+
+print("SIM DONE")
