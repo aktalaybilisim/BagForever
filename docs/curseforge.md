@@ -8,14 +8,15 @@ Bag Forever puts your bags in one window and your bank in another, and remembers
 
 - **One bag window**: all your bags in one grid, with quality borders, quest items marked and a search box. The bag bar at the bottom shows each bag's free slots; click a bag to see only its slots, drag it or Shift + right-click it to swap or take it off. The Keyring opens from the bar too.
 - **Bank anywhere**: at the banker the bank window is live; anywhere else it shows what was there on your last visit. You can buy a new bank bag slot from the window. Hold Shift when you open the banker to get Blizzard's own bank window instead.
-- **All your characters**: bags, bank, equipped gear, mail in your inbox, mail you sent to your alts, and gold are remembered for every character. Open any alt's bags or bank with the Characters button.
-- **Counts in tooltips**: hover an item in your bags, a quest, a trade skill or a chat link to see how many each character has, where, and the total.
+- **All your characters**: bags, bank, equipped gear, mail in your inbox (with expiry timers and attached gold), mail you sent to your alts, and gold are remembered for every character. Open any alt's bags, bank or mailbox with the Characters and Mail buttons.
+- **Mailbox viewer & live countdowns**: click the envelope button or type `/bagf mail` to inspect one character's or all characters' cached mailboxes, sorted soonest expiring first. Tooltips, search and chat show how many days remain and whether expired mail returns to the sender or is deleted; a red alert dot and login notice warn when mail expires within 3 days.
+- **Counts in tooltips**: hover an item in your bags, a quest, a trade skill or a chat link to see how many each character has, where (including remaining mail days), and the total.
 - **Search All Characters**: type an item name or ID and see every match with its count on each character. Click a row to open it on that character, Shift + click to link it in chat. `/bagf silk` prints the same in chat.
-- **Gold**: hover your gold to see every character's gold and the total.
+- **Gold**: hover your gold to see every character's gold (plus uncollected gold waiting in mail) and the total.
 - **Sort**: one click sorts by item type and fills up part stacks, with gray junk at the bottom. You can still drag items where you want them.
 - **Junk**: sell all gray items when you open a vendor (off until you turn it on), and a Del Junk button that deletes your cheapest gray item below a price limit you pick (25c to 10s), one item per click.
 - **Smart Loot** (off until you turn it on): gray items worth less than your price limit stay in the corpse when you loot. Hold Shift to loot everything. The loot window can close by itself afterwards.
-- **Opens with the vendor, the bank and the mailbox**, closes with Esc. Key bindings for bags, bank, search, sort and Del Junk, and a minimap button.
+- **Opens with the vendor, the bank and the mailbox**, closes with Esc. Key bindings for bags, bank, mailbox, search, sort and Del Junk, and a minimap button.
 
 ## What it does not do
 
@@ -47,14 +48,15 @@ Bag Forever çantalarınızı tek pencerede, bankanızı ayrı bir pencerede top
 
 - **Tek çanta penceresi**: bütün çantalarınız tek bir ızgarada; kalite çerçeveleri, işaretli görev eşyaları ve bir arama kutusuyla. Alttaki çanta çubuğu her çantanın boş yerini gösterir; bir çantaya tıklayınca yalnızca onun yuvaları görünür, sürükleyerek ya da Shift + sağ tıkla değiştirir veya çıkarırsınız. Keyring de çubuktan açılır.
 - **Her yerden banka**: bankacıdayken banka penceresi canlıdır; başka her yerde son ziyaretinizde orada olanları gösterir. Yeni banka çanta yuvasını pencereden satın alabilirsiniz. Blizzard'ın kendi banka penceresi için bankacıyı Shift'e basılı tutarak açın.
-- **Bütün karakterleriniz**: her karakterin çantası, bankası, üstündeki ekipman, gelen kutusundaki posta, diğer karakterlerinize gönderdiğiniz posta ve altını hatırlanır. Characters düğmesiyle herhangi bir karakterin çantasını ya da bankasını açın.
-- **İpuçlarında adetler**: çantanızdaki, bir görevdeki, bir meslek penceresindeki ya da sohbetteki bir eşyanın üzerine gelince hangi karakterde kaç tane olduğunu, nerede durduğunu ve toplamı görürsünüz.
+- **Bütün karakterleriniz**: her karakterin çantası, bankası, üstündeki ekipman, gelen kutusundaki posta (kalan gün sayaçları ve ekli altınla), diğer karakterlerinize gönderdiğiniz posta ve altını hatırlanır. Characters ve Posta düğmeleriyle herhangi bir karakterin çantasını, bankasını ya da posta kutusunu açın.
+- **Posta kutusu ve canlı geri sayım**: zarf düğmesine tıklayın ya da `/bagf posta` yazın; tek karakterin ya da bütün karakterlerin kayıtlı posta kutularını süresi en yakın olan en üstte olacak şekilde görün. İpuçları, arama ve sohbet kalan gün sayısını ve sürenin sonunda postanın iade mi edileceğini yoksa silineceğini mi gösterir; 3 günden az kalan posta olunca zarfta kırmızı nokta ve girişte uyarı çıkar.
+- **İpuçlarında adetler**: çantanızdaki, bir görevdeki, bir meslek penceresindeki ya da sohbetteki bir eşyanın üzerine gelince hangi karakterde kaç tane olduğunu, nerede durduğunu (postadaki kalan günle birlikte) ve toplamı görürsünüz.
 - **Search All Characters**: bir eşya adı ya da ID yazın, her eşleşmeyi her karakterdeki adediyle görün. Bir satıra tıklayınca o karakterde açılır, Shift + tık sohbete bağlantısını koyar. `/bagf silk` aynısını sohbete yazar.
-- **Altın**: altınınızın üzerine gelince bütün karakterlerin altınını ve toplamı görürsünüz.
+- **Altın**: altınınızın üzerine gelince bütün karakterlerin altınını (postada bekleyen altınla birlikte) ve toplamı görürsünüz.
 - **Düzenleme**: tek tıkla eşyalar türüne göre dizilir, yarım yığınlar birleşir, gri çöpler en alta iner. Eşyaları yine istediğiniz yere sürükleyebilirsiniz.
 - **Çöp**: satıcıyı açınca bütün gri eşyaları satar (siz açana kadar kapalı); Del Junk düğmesi seçtiğiniz fiyat sınırının (25c ile 10s arası) altındaki en ucuz gri eşyayı siler, her tıkta bir eşya.
 - **Smart Loot** (siz açana kadar kapalı): fiyat sınırınızın altındaki gri eşyalar loot sırasında cesette kalır. Hepsini almak için Shift'e basılı tutun. Loot penceresi ardından kendiliğinden kapanabilir.
-- **Satıcı, banka ve posta kutusuyla birlikte açılır**, Esc ile kapanır. Çanta, banka, arama, düzenleme ve Del Junk için tuş atamaları, bir de minimap düğmesi var.
+- **Satıcı, banka ve posta kutusuyla birlikte açılır**, Esc ile kapanır. Çanta, banka, posta, arama, düzenleme ve Del Junk için tuş atamaları, bir de minimap düğmesi var.
 
 ### Neleri yapmaz
 

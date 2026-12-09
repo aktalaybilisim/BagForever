@@ -2,7 +2,7 @@
 
 # Bag Forever
 
-Sürüm 0.1.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.2.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 **Bütün çantaların tek pencerede, her karakterindeki her eşya tek aramada.**
 
@@ -23,10 +23,11 @@ Bag Forever çantalarını tek pencerede, bankanı ayrı bir pencerede toplar ve
 <p align="center"><img src="media/shot_bank_offline.png" alt="Bankacıdan uzaktayken çantanın yanında kayıtlı banka"></p>
 
 ### Bütün karakterlerin
-- **Her karakter için hatırlanır:** çanta, banka, üstündeki ekipman, gelen kutusundaki posta, diğer karakterlerine gönderdiğin posta ve altın. Characters düğmesiyle herhangi bir karakterin çantasını ya da bankasını aç.
-- **İpuçlarında adetler:** çantandaki, bir görevdeki, bir meslek penceresindeki ya da sohbetteki bir eşyanın üzerine gelince hangi karakterde kaç tane olduğunu, nerede durduğunu ve toplamı görürsün. Sayım bu realm ya da kendi tarafınla sınırlanabilir.
+- **Her karakter için hatırlanır:** çanta, banka, üstündeki ekipman, gelen kutusundaki posta (kalan gün sayaçları ve ekli altınla), diğer karakterlerine gönderdiğin posta ve altın. Characters ve Posta düğmeleriyle herhangi bir karakterin çantasını, bankasını ya da posta kutusunu aç.
+- **Posta kutusu ve canlı geri sayım:** zarf düğmesine tıkla ya da `/bagf posta` yaz; tek karakterin ya da bütün karakterlerin kayıtlı posta kutularını süresi en yakın olan en üstte olacak şekilde gör. İpuçları, arama ve sohbet kalan gün sayısını ve sürenin sonunda postanın iade mi edileceğini yoksa silineceğini mi gösterir; 3 günden az kalan posta olunca zarfta kırmızı nokta ve girişte uyarı çıkar.
+- **İpuçlarında adetler:** çantandaki, bir görevdeki, bir meslek penceresindeki ya da sohbetteki bir eşyanın üzerine gelince hangi karakterde kaç tane olduğunu, nerede durduğunu (postadaki kalan günle birlikte) ve toplamı görürsün. Sayım bu realm ya da kendi tarafınla sınırlanabilir.
 - **Search All Characters:** bir eşya adı ya da ID yaz, her eşleşmeyi her karakterdeki adediyle gör. Bir satıra tıklayınca o karakterde açılır, Shift + tık sohbete bağlantısını koyar.
-- **Altın:** altınının üzerine gelince bütün karakterlerin altınını ve toplamı görürsün.
+- **Altın:** altınının üzerine gelince bütün karakterlerin altınını (postada bekleyen altınla birlikte) ve toplamı görürsün.
 
 <p align="center"><img src="media/shot_bank_tooltip.png" alt="Bir eşyanın her karakterde çantada ve bankada kaç tane olduğunu gösteren ipucu"></p>
 
@@ -48,6 +49,7 @@ Bag Forever yalnızca gri eşyaları satar ve siler, görev eşyalarına hiç do
 |---|---|---|
 | `/bagf` | | Çantayı aç/kapat |
 | `/bagf bank` | `banka` | Bankayı aç/kapat (bankacıda canlı, başka yerde kayıtlı hali) |
+| `/bagf mail [all]` | `posta` | Çevrimdışı posta kutusu penceresini kalan gün sayaçlarıyla aç |
 | `/bagf search [isim]` | `ara` | Search All Characters'ı aç |
 | `/bagf <eşya adı>` | | Bütün karakterlerdeki adetleri sohbete yaz |
 | `/bagf gold` | `altin` | Her karakterin altınını yaz |
@@ -62,11 +64,11 @@ Bag Forever yalnızca gri eşyaları satar ve siler, görev eşyalarına hiç do
 | `/bagf log` | | Son hataları göster |
 | `/bagf help` | `yardim` | Komutları listele |
 
-`/bagforever` da `/bagf` ile aynı işi yapar. Çanta, banka, arama, düzenleme ve Del Junk için tuş atamaları Esc > Key Bindings > Bag Forever altındadır.
+`/bagforever` da `/bagf` ile aynı işi yapar. Çanta, banka, posta, arama, düzenleme ve Del Junk için tuş atamaları Esc > Key Bindings > Bag Forever altındadır.
 
 ## Kurulum
 
-1. `BagForever-0.1.0.zip` dosyasını [sürümler](https://github.com/aktalaybilisim/BagForever/releases) sayfasından indir (ya da [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)'dan kur).
+1. `BagForever-0.2.0.zip` dosyasını [sürümler](https://github.com/aktalaybilisim/BagForever/releases) sayfasından indir (ya da [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)'dan kur).
 2. `BagForever` klasörünü oyunun `Interface\AddOns\` klasörüne çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\BagForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\BagForever`
@@ -80,7 +82,7 @@ npm install   # yalnızca ilk sefer
 npm test
 npm run globals
 
-# Sürüm zip'ini oluştur (.release\BagForever-0.1.0.zip)
+# Sürüm zip'ini oluştur (.release\BagForever-0.2.0.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 

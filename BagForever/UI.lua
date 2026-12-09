@@ -328,24 +328,25 @@ local function createSlotButton(proxy, bag, slot)
 	if btn.flashAnim and btn.flashAnim.Stop then pcall(btn.flashAnim.Stop, btn.flashAnim) end
 	if btn.newitemglowAnim and btn.newitemglowAnim.Stop then pcall(btn.newitemglowAnim.Stop, btn.newitemglowAnim) end
 
-	-- Subtle warm yellow mist/haze for quest items (no harsh thick box)
-	local questMist = btn:CreateTexture(nil, "ARTWORK", nil, 2)
-	questMist:SetPoint("TOPLEFT", 3, -3)
-	questMist:SetPoint("BOTTOMRIGHT", -3, 3)
-	questMist:SetColorTexture(1.0, 0.86, 0.22, 0.15)
+	-- Subtle warm yellow mist/haze for quest items on ARTWORK (above icon, cleanly below
+	-- Blizzard's OVERLAY ItemContextOverlay / searchOverlay so Comprehend Scroll & Enchanting dim properly).
+	local questMist = btn:CreateTexture(nil, "ARTWORK", nil, 1)
+	questMist:SetPoint("TOPLEFT", 2, -2)
+	questMist:SetPoint("BOTTOMRIGHT", -2, 2)
+	questMist:SetColorTexture(1.0, 0.86, 0.22, 0.14)
 	questMist:Hide()
 	btn._questMist = questMist
 
-	local questGlow = btn:CreateTexture(nil, "OVERLAY", nil, 2)
-	questGlow:SetPoint("TOPLEFT", -2, 2)
-	questGlow:SetPoint("BOTTOMRIGHT", 2, -2)
+	local questGlow = btn:CreateTexture(nil, "ARTWORK", nil, 2)
+	questGlow:SetPoint("TOPLEFT", 1, -1)
+	questGlow:SetPoint("BOTTOMRIGHT", -1, 1)
 	questGlow:SetTexture("Interface\\Buttons\\CheckButtonHilight")
 	questGlow:SetBlendMode("ADD")
-	questGlow:SetVertexColor(1.0, 0.84, 0.22, 0.48)
+	questGlow:SetVertexColor(1.0, 0.84, 0.22, 0.42)
 	questGlow:Hide()
 	btn._questGlow = questGlow
 
-	local qBang = btn:CreateTexture(nil, "OVERLAY", nil, 4)
+	local qBang = btn:CreateTexture(nil, "ARTWORK", nil, 3)
 	qBang:SetSize(13, 13)
 	qBang:SetPoint("TOPLEFT", 1, -1)
 	qBang:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
@@ -437,9 +438,7 @@ local function updateSlotButton(btn, info, family, query, focusedBag)
 		local isStarter = info.isStarter and true or false
 
 		if nt and nt.SetVertexColor then
-			if isQuest and matched then
-				nt:SetVertexColor(1.0, 0.90, 0.50)
-			elseif tone and tone.rim then
+			if tone and tone.rim then
 				nt:SetVertexColor(tone.rim[1], tone.rim[2], tone.rim[3])
 			else
 				nt:SetVertexColor(1, 1, 1)

@@ -2,7 +2,7 @@
 
 # Bag Forever
 
-Version 0.1.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README](README.tr.md)
+Version 0.2.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README](README.tr.md)
 
 **All your bags in one window, and every item on every character one search away.**
 
@@ -23,10 +23,11 @@ Bag Forever puts your bags in one window and your bank in another, and remembers
 <p align="center"><img src="media/shot_bank_offline.png" alt="The saved bank next to the bags, away from the banker"></p>
 
 ### All your characters
-- **Remembered for every character:** bags, bank, equipped gear, mail in your inbox, mail you sent to your alts, and gold. Open any alt's bags or bank with the Characters button.
-- **Counts in tooltips:** hover an item in your bags, a quest, a trade skill or a chat link to see how many each character has, where, and the total. Counts can be limited to this realm or to your faction.
+- **Remembered for every character:** bags, bank, equipped gear, mail in your inbox (with expiry timers and attached gold), mail you sent to your alts, and gold. Open any alt's bags, bank or mailbox with the Characters and Mail buttons.
+- **Mailbox viewer & live countdowns:** click the envelope button or type `/bagf mail` to inspect one character's or all characters' cached mailboxes, sorted soonest expiring first. Tooltips, search and chat show how many days remain and whether expired mail returns to the sender or is deleted; a red alert dot and login notice warn when mail expires within 3 days.
+- **Counts in tooltips:** hover an item in your bags, a quest, a trade skill or a chat link to see how many each character has, where (including remaining mail days), and the total. Counts can be limited to this realm or to your faction.
 - **Search All Characters:** type an item name or ID and see every match with its count on each character. Click a row to open it on that character, Shift + click to link it in chat.
-- **Gold:** hover your gold to see every character's gold and the total.
+- **Gold:** hover your gold to see every character's gold (plus uncollected gold waiting in mail) and the total.
 
 <p align="center"><img src="media/shot_bank_tooltip.png" alt="A tooltip showing how many of an item each character has, in bags and bank"></p>
 
@@ -48,6 +49,7 @@ Bag Forever sells and deletes only gray items, never quest items, and only when 
 |---|---|---|
 | `/bagf` | | Toggle the bags |
 | `/bagf bank` | `banka` | Toggle the bank (live at a banker, saved copy elsewhere) |
+| `/bagf mail [all]` | `posta` | Open the offline mailbox viewer with live expiry timers |
 | `/bagf search [name]` | `ara` | Open Search All Characters |
 | `/bagf <item name>` | | Print the counts on all characters in chat |
 | `/bagf gold` | `altin` | Print every character's gold |
@@ -62,11 +64,11 @@ Bag Forever sells and deletes only gray items, never quest items, and only when 
 | `/bagf log` | | Show the last errors |
 | `/bagf help` | `yardim` | List the commands |
 
-`/bagforever` works the same as `/bagf`. Key bindings for bags, bank, search, sort and Del Junk are in Esc > Key Bindings > Bag Forever.
+`/bagforever` works the same as `/bagf`. Key bindings for bags, bank, mailbox, search, sort and Del Junk are in Esc > Key Bindings > Bag Forever.
 
 ## Installation
 
-1. Download `BagForever-0.1.0.zip` from the [releases](https://github.com/aktalaybilisim/BagForever/releases) (or install it from [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)).
+1. Download `BagForever-0.2.0.zip` from the [releases](https://github.com/aktalaybilisim/BagForever/releases) (or install it from [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)).
 2. Extract the `BagForever` folder into your client's `Interface\AddOns\` folder:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\BagForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\BagForever`
@@ -80,7 +82,7 @@ npm install   # first time only
 npm test
 npm run globals
 
-# Build the release zip (.release\BagForever-0.1.0.zip)
+# Build the release zip (.release\BagForever-0.2.0.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 

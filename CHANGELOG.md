@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- **Mailbox viewer & live expiry countdowns:** open any character's saved mailbox (or all characters at once, soonest expiring first) from the envelope button on the bag/bank toolbar, `/bagf mail` (`/bagf posta`), or a key binding.
+- **Days left everywhere:** tooltips, Search All Characters, `/bagf <item>` chat lookups and the character menu show the live remaining time for mailed items and whether expired mail returns to the sender or is deleted.
+- **Expiring mail alerts & mail gold:** a red dot on the mailbox button and a login chat notice warn when any character has mail expiring within 3 days; gold waiting in mail shows next to each character's gold.
+- **Expired & COD mail accuracy:** mail past its expiry is excluded from item counts, gold totals and alerts; COD mail sent to an alt counts down from 3 days instead of 30.
+- **Quest item highlight fix:** moved the soft yellow quest mist onto the `ARTWORK` layer with a neutral slot rim so Blizzard's item-targeting overlay (Comprehend Scroll, Enchanting, Disenchant) dims quest items cleanly without bleed-through.
+
 ## 0.1.0
 
 - First release, for WoW Forever (1.60.1) and Classic Era (1.15.9) in one TOC.
