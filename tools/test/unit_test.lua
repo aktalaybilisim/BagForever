@@ -61,6 +61,30 @@ case(P.formatMoney(50, false), "50c", "formatMoney copper only")
 local tot, loc = P.formatLocations(40, 60, 0, 10, function(tr) return tr end)
 case(tot, 110, "formatLocations total")
 case(loc, "40 Çanta + 60 Banka + 10 Posta", "formatLocations Turkish summary")
+local _, locWithMail = P.formatLocations(0, 9, 0, 80, function(_, en) return en end, "27d")
+case(locWithMail, "9 Bank + 80 Mail (27d)", "formatLocations with mail countdown")
+
+-- Mail remaining time formatting (live countdown)
+local Ltr = function(tr) return tr end
+local Len = function(_, en) return en end
+local tExp, uExp = P.formatTimeLeft(-5, Ltr)
+case(tExp .. ":" .. uExp, "Süresi doldu:expired", "formatTimeLeft expired")
+local tMin, uMin = P.formatTimeLeft(1800, Len)
+case(tMin .. ":" .. uMin, "30m:critical", "formatTimeLeft minutes")
+local tHr, uHr = P.formatTimeLeft(5 * 3600, Ltr)
+case(tHr .. ":" .. uHr, "5 sa:critical", "formatTimeLeft hours")
+local tCritTr = P.formatTimeLeft(1.5 * 86400, Ltr)
+case(tCritTr, "1 gün 12 sa", "formatTimeLeft Turkish days + hours")
+local tCrit, uCrit = P.formatTimeLeft(1.5 * 86400, Len)
+case(tCrit .. ":" .. uCrit, "1d 12h:critical", "formatTimeLeft < 3d critical")
+local tWarn, uWarn = P.formatTimeLeft(5.2 * 86400, Ltr)
+case(tWarn .. ":" .. uWarn, "5 gün:warn", "formatTimeLeft 3-6d warn (Turkish spells out gün, not g)")
+local tOk, uOk = P.formatTimeLeft(28.4 * 86400, Len)
+case(tOk .. ":" .. uOk, "28d:ok", "formatTimeLeft >= 7d ok")
+local noColor = function(s) return (s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+case(noColor(P.formatMailTimeLeft(27.5 * 86400, false, Ltr)), "27 gün sonra iade", "formatMailTimeLeft returned to sender")
+case(noColor(P.formatMailTimeLeft(1.5 * 86400, true, Ltr)), "1 gün 12 sa sonra silinir", "formatMailTimeLeft deleted")
+case(noColor(P.formatMailTimeLeft(1.5 * 86400, true, Len)), "deleted in 1d 12h", "formatMailTimeLeft deleted (English)")
 
 -- Money input parsing
 case(P.parseMoneyInput("50c"), 50, "parseMoneyInput 50c")

@@ -228,6 +228,7 @@ ns.DEFAULTS = {
 	bagPos = nil,
 	bankPos = nil,
 	searchPos = nil,
+	mailPos = nil,
 	realms = {},
 	items = {},
 	log = {},
@@ -238,6 +239,7 @@ BINDING_HEADER_BAGFOREVER = "Bag Forever"
 function ns.setBindingNames()
 	BINDING_NAME_BAGFOREVER_TOGGLE = ns.T(ns.L("Çantayı aç / kapat", "Toggle unified bags"))
 	BINDING_NAME_BAGFOREVER_BANK = ns.T(ns.L("Bankayı aç / kapat (çevrimdışı dahil)", "Toggle bank (including offline)"))
+	BINDING_NAME_BAGFOREVER_MAIL = ns.T(ns.L("Posta kutusunu aç / kapat (çevrimdışı dahil)", "Toggle mailbox viewer (including offline)"))
 	BINDING_NAME_BAGFOREVER_SEARCH = ns.T(ns.L("Tüm karakterlerde eşya ara", "Search items across all characters"))
 	BINDING_NAME_BAGFOREVER_SORT = ns.T(ns.L("Çantayı eşya türüne göre düzenle", "Sort bags by item type"))
 	BINDING_NAME_BAGFOREVER_DELJUNK = ns.T(ns.L("Eşik altındaki ucuz çöpü sil", "Delete cheapest junk below price limit"))

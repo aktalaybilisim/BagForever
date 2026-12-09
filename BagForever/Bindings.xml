@@ -5,6 +5,9 @@
 	<Binding name="BAGFOREVER_BANK" category="BINDING_HEADER_BAGFOREVER">
 		BagForever_ToggleBank()
 	</Binding>
+	<Binding name="BAGFOREVER_MAIL" category="BINDING_HEADER_BAGFOREVER">
+		BagForever_ToggleMail()
+	</Binding>
 	<Binding name="BAGFOREVER_SEARCH" category="BINDING_HEADER_BAGFOREVER">
 		BagForever_ToggleSearch()
 	</Binding>

@@ -162,8 +162,67 @@ function Parser.formatMoney(copper, mode)
 	return table.concat(parts, " ")
 end
 
+-- Format remaining mail lifetime (in seconds) into compact readable text + urgency tag:
+--   urgency = "expired" (<= 0), "critical" (< 3d), "warn" (< 7d), "ok" (>= 7d)
+function Parser.formatTimeLeft(seconds, L)
+	if type(seconds) ~= "number" then return "", "ok" end
+	if seconds <= 0 then
+		return L("Süresi doldu", "Expired"), "expired"
+	end
+	-- Turkish spells out "gün": a bare "g" reads as gold next to the addon's "12g 34s" money text.
+	if seconds < 3600 then
+		local mins = math.max(1, math.floor(seconds / 60))
+		return string.format(L("%d dk", "%dm"), mins), "critical"
+	end
+	if seconds < 86400 then
+		local hrs = math.max(1, math.floor(seconds / 3600))
+		return string.format(L("%d sa", "%dh"), hrs), "critical"
+	end
+	local days = math.floor(seconds / 86400)
+	if days < 3 then
+		local hrs = math.floor((seconds % 86400) / 3600)
+		if hrs > 0 then
+			return string.format(L("%d gün %d sa", "%dd %dh"), days, hrs), "critical"
+		end
+		return string.format(L("%d gün", "%dd"), days), "critical"
+	end
+	local text = string.format(L("%d gün", "%dd"), days)
+	return text, (days < 7) and "warn" or "ok"
+end
+
+function Parser.formatTimeLeftColored(seconds, L)
+	local text, urgency = Parser.formatTimeLeft(seconds, L)
+	if text == "" then return "", urgency end
+	if urgency == "expired" then
+		return "|cffff3333" .. text .. "|r", urgency
+	elseif urgency == "critical" then
+		return "|cffff5555" .. text .. "|r", urgency
+	elseif urgency == "warn" then
+		return "|cffffb833" .. text .. "|r", urgency
+	end
+	return "|cff88ddaa" .. text .. "|r", urgency
+end
+
+-- What the game does when mail runs out: returns it to the sender, or deletes it.
+function Parser.mailFate(willDelete, L)
+	if willDelete then
+		return "|cffff7777" .. L("sonra silinir", "then deleted") .. "|r"
+	end
+	return L("sonra iade", "then returned")
+end
+
+-- Time left on mail with what happens then, e.g. "27 gün sonra iade" / "returns in 27d".
+function Parser.formatMailTimeLeft(seconds, willDelete, L)
+	local text, urgency = Parser.formatTimeLeftColored(seconds, L)
+	if text == "" then return "", urgency end
+	if willDelete then
+		return string.format(L("%s sonra |cffff7777silinir|r", "|cffff7777deleted|r in %s"), text), urgency
+	end
+	return string.format(L("%s sonra iade", "returned in %s"), text), urgency
+end
+
 -- Format location counts into a compact summary string and return (total, summary).
-function Parser.formatLocations(bags, bank, equip, mail, L)
+function Parser.formatLocations(bags, bank, equip, mail, L, mailTimeText)
 	bags = bags or 0
 	bank = bank or 0
 	equip = equip or 0
@@ -174,7 +233,13 @@ function Parser.formatLocations(bags, bank, equip, mail, L)
 	local parts = {}
 	if bags > 0 then parts[#parts + 1] = bags .. " " .. L("Çanta", "Bag") end
 	if bank > 0 then parts[#parts + 1] = bank .. " " .. L("Banka", "Bank") end
-	if mail > 0 then parts[#parts + 1] = mail .. " " .. L("Posta", "Mail") end
+	if mail > 0 then
+		local mStr = mail .. " " .. L("Posta", "Mail")
+		if type(mailTimeText) == "string" and mailTimeText ~= "" then
+			mStr = mStr .. " (" .. mailTimeText .. ")"
+		end
+		parts[#parts + 1] = mStr
+	end
 	if equip > 0 then parts[#parts + 1] = equip .. " " .. L("Üstünde", "Equipped") end
 	return total, table.concat(parts, " + ")
 end

@@ -35,12 +35,17 @@ function Tooltip.appendCounts(tip, link, itemID)
 	end
 
 	local curRealm = ns.Store.current()
+	local nowTs = (time and time()) or 0
 	tip:AddLine(" ")
 	tip:AddLine("|cff69ccf0Bag Forever|r")
 
 	for i = 1, #counts.entries do
 		local e = counts.entries[i]
-		local _, locText = P.formatLocations(e.bags, e.bank, e.equip, e.mail, L)
+		local mailTime
+		if e.mail and e.mail > 0 and e.mailExp and nowTs > 0 then
+			mailTime = P.formatMailTimeLeft(e.mailExp - nowTs, e.mailDel, L)
+		end
+		local _, locText = P.formatLocations(e.bags, e.bank, e.equip, e.mail, L, mailTime)
 		local who = ns.colorizeClass(ns.T(e.name), e.class)
 		if not db.sameRealmOnly and e.realm and e.realm ~= curRealm then
 			who = who .. " |cff999999(" .. ns.T(e.realm) .. ")|r"

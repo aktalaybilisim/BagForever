@@ -13,6 +13,8 @@ local pendingMail
 local countsCache = {} -- "realm\0charKey" -> { bags = {}, bank = {}, equip = {}, mail = {} }
 
 Store.atBank = false
+Store.atMail = false
+Store.mailInboxReady = false
 
 -- ---------------------------------------------------------------------------------------------
 -- Safe Container & Item API fallbacks (WoW Forever 1.60.x & Classic Era 1.15.x)
@@ -483,36 +485,96 @@ end
 function Store.scanMail()
 	if not currentChar or not GetInboxNumItems then return end
 	local mail = {}
+	local mailGold = {}
+	local mailMoney = 0
+	local nowTs = (time and time()) or 0
 	local okNum, numItems = pcall(GetInboxNumItems)
 	numItems = (okNum and tonumber(numItems)) or 0
 	local maxAtt = ATTACHMENTS_MAX_RECEIVE or 12
 	for i = 1, numItems do
+		local sender, subject, money, cod, daysLeft, wasReturned
+		if GetInboxHeaderInfo then
+			local okH, _, _, hSender, hSub, hMoney, hCod, hDays, _, _, hRet = pcall(GetInboxHeaderInfo, i)
+			if okH then
+				if type(hSender) == "string" and not isSecret(hSender) then sender = hSender end
+				if type(hSub) == "string" and not isSecret(hSub) then subject = hSub end
+				if not isSecret(hMoney) then money = tonumber(hMoney) or 0 end
+				if not isSecret(hCod) then cod = tonumber(hCod) or 0 end
+				if not isSecret(hDays) then daysLeft = tonumber(hDays) end
+				if not isSecret(hRet) then wasReturned = hRet and true or false end
+			end
+		end
+		-- When mail runs out the game returns it to the sender, unless it can only be deleted (mail from
+		-- the auction house or an NPC, or mail that was already returned once): that is deleted.
+		-- Blizzard's inbox uses the same call for its "Time until deleted / returned" tooltip.
+		local willDelete = wasReturned or false
+		if InboxItemCanDelete then
+			local okD, d = pcall(InboxItemCanDelete, i)
+			if okD and not isSecret(d) then willDelete = d and true or false end
+		end
+		local exp = (type(daysLeft) == "number" and nowTs > 0) and math.floor(nowTs + daysLeft * 86400) or nil
+		if money and money > 0 and (cod or 0) <= 0 then
+			mailMoney = mailMoney + money
+			mailGold[#mailGold + 1] = {
+				amount = money,
+				exp = exp,
+				del = willDelete or nil,
+				from = sender,
+				sub = subject,
+				ret = wasReturned or nil,
+			}
+		end
 		for j = 1, maxAtt do
 			local link
 			if GetInboxItemLink then
 				local okL, l = pcall(GetInboxItemLink, i, j)
 				if okL and type(l) == "string" and not isSecret(l) then link = l end
 			end
-			if link then
-				local count = 1
-				if GetInboxItem then
-					local okI, _, _, _, c = pcall(GetInboxItem, i, j)
-					if okI and tonumber(c) and tonumber(c) > 0 then count = tonumber(c) end
+			local gName, gItemID, gIcon, count, gQual
+			if GetInboxItem then
+				local okI, n1, a2, a3, a4, a5 = pcall(GetInboxItem, i, j)
+				if okI and n1 and not isSecret(n1) then
+					gName = type(n1) == "string" and n1 or nil
+					-- Classic 1.15 / Forever 1.60 returns (name, itemID, texture, count, quality, canUse);
+					-- older Vanilla returned (name, texture, count, quality, canUse).
+					if type(a2) == "number" and type(a4) == "number" then
+						gItemID, gIcon, count, gQual = a2, a3, a4, a5
+					elseif type(a3) == "number" then
+						gIcon, count, gQual = a2, a3, a4
+					end
 				end
-				local idx = (i - 1) * maxAtt + j
-				mail[idx] = P.encodeSlot(link, count)
-				local itemID = P.parseItemLink(link)
-				if itemID then Store.rememberItem(itemID, link) end
+			end
+			if link or gItemID then
+				count = (tonumber(count) and tonumber(count) > 0) and tonumber(count) or 1
+				local encoded = P.encodeSlot(link or gItemID, count)
+				if encoded then
+					mail[#mail + 1] = {
+						s = encoded,
+						exp = exp,
+						del = willDelete or nil,
+						from = sender,
+						sub = subject,
+						cod = (cod and cod > 0) and cod or nil,
+						ret = wasReturned or nil,
+					}
+					local itemID = (link and P.parseItemLink(link)) or gItemID
+					if itemID then
+						Store.rememberItem(itemID, link, not isSecret(gIcon) and gIcon or nil, not isSecret(gQual) and gQual or nil, gName)
+					end
+				end
 			end
 		end
 	end
 	currentChar.mail = mail
-	currentChar.updated = time and time() or currentChar.updated
+	currentChar.mailGold = mailGold
+	currentChar.mailMoney = mailMoney
+	currentChar.mailScannedAt = nowTs > 0 and nowTs or 1
+	currentChar.updated = nowTs > 0 and nowTs or currentChar.updated
 	invalidateCounts(currentRealm, currentCharKey)
 end
 
 -- Track outgoing mail to alts so their mailbox memory updates immediately upon MAIL_SEND_SUCCESS.
-function Store.onSendMail(recipient)
+function Store.onSendMail(recipient, subject)
 	if type(recipient) ~= "string" or recipient == "" or isSecret(recipient) then
 		pendingMail = nil
 		return
@@ -536,11 +598,25 @@ function Store.onSendMail(recipient)
 			items[#items + 1] = { encoded = P.encodeSlot(link, count), link = link }
 		end
 	end
-	if #items > 0 then
+	local money = 0
+	if GetSendMailMoney then
+		local okM, m = pcall(GetSendMailMoney)
+		if okM and not isSecret(m) then money = tonumber(m) or 0 end
+	end
+	local cod = 0
+	if GetSendMailCOD then
+		local okC, c = pcall(GetSendMailCOD)
+		if okC and not isSecret(c) then cod = tonumber(c) or 0 end
+	end
+	if #items > 0 or (money > 0 and cod <= 0) then
 		pendingMail = {
 			recipient = P.foldText(strtrim(playerPart)),
 			realm = realmPart and strtrim(realmPart) or currentRealm,
 			items = items,
+			money = (cod <= 0) and money or 0,
+			cod = cod > 0 and cod or nil,
+			from = currentCharKey,
+			sub = (type(subject) == "string" and subject ~= "" and not isSecret(subject)) and subject or nil,
 		}
 	else
 		pendingMail = nil
@@ -552,6 +628,10 @@ function Store.onMailSendSuccess()
 		pendingMail = nil
 		return
 	end
+	local nowTs = (time and time()) or 0
+	-- The game keeps mail for 30 days but returns unpaid COD mail after 3 days.
+	local keepDays = pendingMail.cod and 3 or 30
+	local exp = nowTs > 0 and (nowTs + keepDays * 86400) or nil
 	local targetRealm = db.realms[pendingMail.realm]
 	if type(targetRealm) == "table" then
 		for cKey, ch in pairs(targetRealm) do
@@ -567,11 +647,28 @@ function Store.onMailSendSuccess()
 					local entry = pendingMail.items[i]
 					if entry.encoded then
 						maxIdx = maxIdx + 1
-						ch.mail[maxIdx] = entry.encoded
+						ch.mail[maxIdx] = {
+							s = entry.encoded,
+							exp = exp,
+							from = pendingMail.from,
+							sub = pendingMail.sub,
+							cod = pendingMail.cod,
+						}
 						local itemID = P.parseItemLink(entry.link)
 						if itemID then Store.rememberItem(itemID, entry.link) end
 					end
 				end
+				if pendingMail.money and pendingMail.money > 0 then
+					if type(ch.mailGold) ~= "table" then ch.mailGold = {} end
+					ch.mailGold[#ch.mailGold + 1] = {
+						amount = pendingMail.money,
+						exp = exp,
+						from = pendingMail.from,
+						sub = pendingMail.sub,
+					}
+					ch.mailMoney = (tonumber(ch.mailMoney) or 0) + pendingMail.money
+				end
+				if not ch.mailScannedAt then ch.mailScannedAt = nowTs > 0 and nowTs or 1 end
 				invalidateCounts(pendingMail.realm, cKey)
 				break
 			end
@@ -587,22 +684,43 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Fast Cross-Character Query & Search Engine
 
-local function aggregateSlotMap(out, slotMap)
+-- Once mail is past its expiry the game has returned it to the sender or deleted it, so it no
+-- longer counts as being in that character's mailbox.
+local function mailExpired(exp, nowTs)
+	return exp ~= nil and nowTs > 0 and exp <= nowTs
+end
+
+-- For mail, `c` collects per item the soonest expiry (`mailExp`) and whether that mail is then
+-- deleted rather than returned (`mailDel`), plus `validUntil`: the soonest expiry of all mail counted,
+-- so cached counts are rebuilt when that mail runs out.
+local function aggregateSlotMap(out, slotMap, c, nowTs)
 	if type(slotMap) ~= "table" then return end
-	for _, encoded in pairs(slotMap) do
+	for _, raw in pairs(slotMap) do
+		local encoded = type(raw) == "table" and raw.s or raw
+		local exp = type(raw) == "table" and tonumber(raw.exp) or nil
 		local id, count = P.decodeSlot(encoded)
-		if id and count > 0 then
+		if id and count > 0 and not mailExpired(exp, nowTs or 0) then
 			out[id] = (out[id] or 0) + count
+			if c and exp then
+				if not c.mailExp[id] or exp < c.mailExp[id] then
+					c.mailExp[id] = exp
+					c.mailDel[id] = raw.del and true or false
+				end
+				if not c.validUntil or exp < c.validUntil then
+					c.validUntil = exp
+				end
+			end
 		end
 	end
 end
 
 local function buildCharCounts(realm, charKey, ch)
 	local key = cacheKey(realm, charKey)
+	local nowTs = (time and time()) or 0
 	local cached = countsCache[key]
-	if cached then return cached end
+	if cached and not mailExpired(cached.validUntil, nowTs) then return cached end
 
-	local c = { bags = {}, bank = {}, equip = {}, mail = {} }
+	local c = { bags = {}, bank = {}, equip = {}, mail = {}, mailExp = {}, mailDel = {} }
 	if type(ch.bags) == "table" then
 		for _, bagData in pairs(ch.bags) do
 			if type(bagData) == "table" then aggregateSlotMap(c.bags, bagData.items) end
@@ -614,7 +732,7 @@ local function buildCharCounts(realm, charKey, ch)
 		end
 	end
 	aggregateSlotMap(c.equip, ch.equip)
-	aggregateSlotMap(c.mail, ch.mail)
+	aggregateSlotMap(c.mail, ch.mail, c, nowTs)
 
 	countsCache[key] = c
 	return c
@@ -703,6 +821,8 @@ function Store.getItemCounts(itemID, opts)
 				bank = bank,
 				equip = equip,
 				mail = mail,
+				mailExp = c.mailExp and c.mailExp[itemID] or nil,
+				mailDel = c.mailDel and c.mailDel[itemID] or nil,
 				total = sum,
 			}
 		end
@@ -767,6 +887,8 @@ function Store.searchAllCharacters(query, opts)
 						bank = bank,
 						equip = equip,
 						mail = mail,
+						mailExp = c.mailExp and c.mailExp[id] or nil,
+						mailDel = c.mailDel and c.mailDel[id] or nil,
 						total = sum,
 					}
 				end
@@ -793,14 +915,32 @@ function Store.searchAllCharacters(query, opts)
 	return results
 end
 
+-- Gold still waiting in a character's mailbox, leaving out mail past its expiry.
+local function liveMailMoney(ch, nowTs)
+	if type(ch) ~= "table" then return 0 end
+	if type(ch.mailGold) ~= "table" then return tonumber(ch.mailMoney) or 0 end
+	local sum = 0
+	for i = 1, #ch.mailGold do
+		local g = ch.mailGold[i]
+		if type(g) == "table" and not mailExpired(tonumber(g.exp), nowTs) then
+			sum = sum + (tonumber(g.amount) or 0)
+		end
+	end
+	return sum
+end
+
 function Store.getAllMoney(opts)
 	local chars = Store.listCharacters(opts)
+	local nowTs = (time and time()) or 0
 	local total = 0
+	local totalMail = 0
 	local entries = {}
 	for i = 1, #chars do
 		local info = chars[i]
 		local m = info.money or 0
+		local mm = liveMailMoney(info.data, nowTs)
 		total = total + m
+		totalMail = totalMail + mm
 		entries[#entries + 1] = {
 			realm = info.realm,
 			charKey = info.charKey,
@@ -808,9 +948,195 @@ function Store.getAllMoney(opts)
 			class = info.class,
 			isCurrent = info.isCurrent,
 			money = m,
+			mailMoney = mm,
 		}
 	end
-	return { total = total, entries = entries }
+	return { total = total, totalMail = totalMail, entries = entries }
+end
+
+-- List cached mailbox items & attached gold for one character or across all characters,
+-- sorted by soonest expiration first (live countdown computed from expiresAt - time()).
+function Store.getMailEntries(opts)
+	opts = opts or {}
+	local nowTs = (time and time()) or 0
+	local query = opts.query or ""
+	local chars
+	if opts.allChars then
+		chars = Store.listCharacters(opts)
+	else
+		local r = opts.realm or currentRealm
+		local k = opts.charKey or currentCharKey
+		local ch = Store.getCharData(r, k)
+		if ch then
+			chars = { {
+				realm = r,
+				charKey = k,
+				name = ch.name or k,
+				class = ch.class,
+				isCurrent = (r == currentRealm and k == currentCharKey),
+				data = ch,
+			} }
+		else
+			chars = {}
+		end
+	end
+
+	local entries = {}
+	local totalItems, totalGold = 0, 0
+	local scannedAny = false
+	local soonestExp
+
+	for ci = 1, #chars do
+		local info = chars[ci]
+		local ch = info.data
+		if ch then
+			if ch.mailScannedAt then scannedAny = true end
+			if type(ch.mail) == "table" then
+				for _, raw in pairs(ch.mail) do
+					local encoded = type(raw) == "table" and raw.s or raw
+					local exp = type(raw) == "table" and tonumber(raw.exp) or nil
+					local from = type(raw) == "table" and raw.from or nil
+					local sub = type(raw) == "table" and raw.sub or nil
+					local cod = type(raw) == "table" and tonumber(raw.cod) or nil
+					local ret = type(raw) == "table" and raw.ret or nil
+					local del = type(raw) == "table" and raw.del and true or false
+					local itemID, count, itemStr = P.decodeSlot(encoded)
+					if itemID and count > 0 and not mailExpired(exp, nowTs) then
+						local meta = Store.getItemMeta(itemID, itemStr)
+						local extra = (from or "") .. " " .. (sub or "") .. " " .. (info.name or "")
+						if P.matchesQuery(query, meta.name, itemID, extra) then
+							totalItems = totalItems + count
+							if exp and (not soonestExp or exp < soonestExp) then soonestExp = exp end
+							entries[#entries + 1] = {
+								kind = "item",
+								itemID = itemID,
+								count = count,
+								name = meta.name,
+								quality = meta.quality,
+								icon = meta.icon,
+								link = meta.link or itemStr,
+								from = from,
+								sub = sub,
+								cod = cod,
+								ret = ret,
+								del = del,
+								exp = exp,
+								secondsLeft = (exp and nowTs > 0) and (exp - nowTs) or nil,
+								realm = info.realm,
+								charKey = info.charKey,
+								charName = info.name,
+								class = info.class,
+								isCurrent = info.isCurrent,
+							}
+						end
+					end
+				end
+			end
+			if type(ch.mailGold) == "table" then
+				for i = 1, #ch.mailGold do
+					local g = ch.mailGold[i]
+					local exp = type(g) == "table" and tonumber(g.exp) or nil
+					if type(g) == "table" and (tonumber(g.amount) or 0) > 0 and not mailExpired(exp, nowTs) then
+						local extra = (g.from or "") .. " " .. (g.sub or "") .. " " .. (info.name or "") .. " gold altin para"
+						if P.matchesQuery(query, "Gold", nil, extra) then
+							totalGold = totalGold + g.amount
+							if exp and (not soonestExp or exp < soonestExp) then soonestExp = exp end
+							entries[#entries + 1] = {
+								kind = "gold",
+								amount = g.amount,
+								name = g.sub or g.from or "Gold",
+								icon = "Interface\\Icons\\INV_Misc_Coin_01",
+								from = g.from,
+								sub = g.sub,
+								ret = g.ret,
+								del = g.del and true or false,
+								exp = exp,
+								secondsLeft = (exp and nowTs > 0) and (exp - nowTs) or nil,
+								realm = info.realm,
+								charKey = info.charKey,
+								charName = info.name,
+								class = info.class,
+								isCurrent = info.isCurrent,
+							}
+						end
+					end
+				end
+			end
+		end
+	end
+
+	table.sort(entries, function(a, b)
+		local ea = a.exp or 9e15
+		local eb = b.exp or 9e15
+		if ea ~= eb then return ea < eb end
+		if a.kind ~= b.kind then return a.kind == "item" end
+		return (a.name or "") < (b.name or "")
+	end)
+
+	return {
+		entries = entries,
+		totalItems = totalItems,
+		totalGold = totalGold,
+		scanned = scannedAny,
+		soonestExp = soonestExp,
+		soonestSeconds = (soonestExp and nowTs > 0) and (soonestExp - nowTs) or nil,
+	}
+end
+
+-- Summarize characters that have mail expiring within `withinDays` (default 3 days). Mail already
+-- past its expiry is gone from the mailbox, so it is not reported.
+function Store.getExpiringMailSummary(withinDays, opts)
+	local nowTs = (time and time()) or 0
+	local limitSec = (withinDays or 3) * 86400
+	local result = { count = 0, chars = {}, soonestSeconds = nil }
+	if nowTs <= 0 then return result end
+
+	local chars = Store.listCharacters(opts)
+	for i = 1, #chars do
+		local info = chars[i]
+		local ch = info.data
+		local cCount = 0
+		local minSec
+		local function checkExp(exp)
+			exp = tonumber(exp)
+			if not exp then return end
+			local left = exp - nowTs
+			if left > 0 and left <= limitSec then
+				cCount = cCount + 1
+				if not minSec or left < minSec then minSec = left end
+			end
+		end
+		if ch and type(ch.mail) == "table" then
+			for _, raw in pairs(ch.mail) do
+				if type(raw) == "table" then checkExp(raw.exp) end
+			end
+		end
+		if ch and type(ch.mailGold) == "table" then
+			for j = 1, #ch.mailGold do
+				local g = ch.mailGold[j]
+				if type(g) == "table" then checkExp(g.exp) end
+			end
+		end
+		if cCount > 0 then
+			result.count = result.count + cCount
+			if not result.soonestSeconds or minSec < result.soonestSeconds then
+				result.soonestSeconds = minSec
+			end
+			result.chars[#result.chars + 1] = {
+				realm = info.realm,
+				charKey = info.charKey,
+				name = info.name,
+				class = info.class,
+				count = cCount,
+				minSecondsLeft = minSec,
+			}
+		end
+	end
+
+	table.sort(result.chars, function(a, b)
+		return (a.minSecondsLeft or 0) < (b.minSecondsLeft or 0)
+	end)
+	return result
 end
 
 -- Unified slot reader for UI (live container API or offline SavedVariables).

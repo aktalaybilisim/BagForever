@@ -341,7 +341,39 @@ UnitClass = function() return "Mage", "MAGE" end
 UnitFactionGroup = function() return "Horde" end
 UnitLevel = function() return 60 end
 GetSendMailItemLink = function(i) if i == 1 then return SILK_LINK end end
-GetSendMailItem = function(i) if i == 1 then return "Silk Cloth", nil, nil, 10 end end
+GetSendMailItem = function(i) if i == 1 then return "Silk Cloth", 4306, nil, 10 end end
+GetSendMailMoney = function() return 50000 end
+GetSendMailCOD = function() return 0 end
+
+local fakeInbox = {
+	{ sender = "Mira Lightbrook", subject = "Silk Cloth", money = 0, cod = 0, daysLeft = 27.5, items = {
+		{ link = SILK_LINK, name = "Silk Cloth", id = 4306, icon = ITEM_DB[4306][10], count = 20, quality = 1 },
+		{ link = WOOL_LINK, name = "Wool Cloth", id = 2592, icon = ITEM_DB[2592][10], count = 15, quality = 1 },
+	} },
+	{ sender = "Auction House", subject = "Auction expired: Spire", money = 120000, cod = 0, daysLeft = 1.5, items = {
+		{ link = POT_LINK, name = "Minor Healing Potion", id = 118, icon = ITEM_DB[118][10], count = 5, quality = 1 },
+	} },
+}
+GetInboxNumItems = function() return #fakeInbox, #fakeInbox end
+GetInboxHeaderInfo = function(i)
+	local m = fakeInbox[i]
+	if not m then return end
+	return nil, nil, m.sender, m.subject, m.money, m.cod, m.daysLeft, #m.items, false, false
+end
+GetInboxItemLink = function(i, j)
+	local m = fakeInbox[i]
+	return m and m.items[j] and m.items[j].link or nil
+end
+GetInboxItem = function(i, j)
+	local m = fakeInbox[i]
+	local it = m and m.items[j]
+	if not it then return end
+	return it.name, it.id, it.icon, it.count, it.quality, true
+end
+-- Auction house mail is deleted when it runs out; a player's mail goes back to the sender.
+InboxItemCanDelete = function(i)
+	return fakeInbox[i] and fakeInbox[i].sender == "Auction House" or false
+end
 
 -- Pre-seed an alt character in SavedVariables to simulate multi-character shared memory
 BagForeverDB = {
@@ -404,39 +436,63 @@ expect(ns.Store.atBank == false, "Store.atBank is false after bank closed")
 local c2 = ns.Store.getItemCounts(4306)
 expect(c2.total == 135, "Silk Cloth after bank scan = 100 (Aren) + 35 (Demir) = 135")
 
--- 4. Outgoing mail to alt immediately updates alt's mail memory
+-- 4. Outgoing mail to alt immediately updates alt's mail memory + 30d timer & gold
 SendMail("Demir Kaya", "Silk", "")
 fire("MAIL_SEND_SUCCESS")
 local c3 = ns.Store.getItemCounts(4306)
 expect(c3.total == 145, "Silk Cloth after mailing 10 to alt = 145 total")
 local demirEntry
 for _, e in ipairs(c3.entries) do if e.name == "Demir Kaya" then demirEntry = e end end
-expect(demirEntry and demirEntry.bags == 15 and demirEntry.bank == 20 and demirEntry.mail == 10,
-	"Demir Kaya breakdown is 15 bags + 20 bank + 10 mail")
+expect(demirEntry and demirEntry.bags == 15 and demirEntry.bank == 20 and demirEntry.mail == 10 and demirEntry.mailExp ~= nil,
+	"Demir Kaya breakdown is 15 bags + 20 bank + 10 mail with 30d expiry")
+
+-- 4b. Inbox scan reads multi-attachment mails, attached gold, and exact daysLeft countdown
+fire("MAIL_SHOW")
+fire("MAIL_INBOX_UPDATE")
+fire("MAIL_CLOSED")
+local c3b = ns.Store.getItemCounts(4306)
+expect(c3b.total == 165, "Inbox scan adds 20 Silk Cloth from multi-attachment mail (165 total)")
+local mailView = ns.Store.getMailEntries({ allChars = true })
+expect(#mailView.entries >= 5 and mailView.entries[1].secondsLeft and mailView.entries[1].secondsLeft < 2 * 86400,
+	"getMailEntries sorts soonest expiring mail (< 2d) first across all characters")
+expect(mailView.totalGold == 170000, "getMailEntries tracks attached mailbox gold (120000 + 50000)")
+local expSum = ns.Store.getExpiringMailSummary(3)
+expect(expSum.count >= 2 and #expSum.chars == 1, "getExpiringMailSummary flags mail expiring within 3 days")
 
 -- 5. Cross-character search engine
 local res = ns.Store.searchAllCharacters("silk")
-expect(#res == 1 and res[1].itemID == 4306 and res[1].total == 145, "searchAllCharacters('silk') returns 145 Silk Cloth")
+expect(#res == 1 and res[1].itemID == 4306 and res[1].total == 165, "searchAllCharacters('silk') returns 165 Silk Cloth")
 
 -- 6. Slash command chat search & gold summary
 wipe(chatOut)
 SlashCmdList["BAGFOREVER"]("silk")
 expect(#chatOut >= 2, "/bagf silk prints cross-character results to chat")
 local goldInfo = ns.Store.getAllMoney()
-expect(goldInfo.total == 374320, "getAllMoney sums gold across both characters (374320c)")
+expect(goldInfo.total == 374320 and goldInfo.totalMail == 170000, "getAllMoney sums character gold (374320c) and mail gold (170000c)")
 
--- 7. Tooltip injection
+-- 7. Tooltip injection (includes live mail days-left countdown)
 wipe(tipLines)
 ns.Tooltip.appendCounts(GameTooltip, SILK_LINK, 4306)
-expect(#tipLines >= 5, "Tooltip appends Bag Forever header, 2 characters, and Total line")
+local tipBlob = table.concat(tipLines, "\n")
+expect(#tipLines >= 5 and tipBlob:find("27 gün|r sonra iade", 1, true) ~= nil,
+	"Tooltip shows how many days until mailed items go back to the sender")
+wipe(tipLines)
+if GameTooltip._OnTooltipCleared then GameTooltip._OnTooltipCleared(GameTooltip) end
+ns.Tooltip.appendCounts(GameTooltip, POT_LINK, 118)
+expect(table.concat(tipLines, "\n"):find("sonra |cffff7777silinir", 1, true) ~= nil,
+	"Tooltip says auction house mail is deleted when it runs out")
 
--- 8. UI open bags, offline bank, search window, keyring collapsed by default, and combat lockdown safety
+-- 8. UI open bags, offline bank, offline mailbox viewer, search window, keyring collapsed by default, and combat lockdown safety
 ns.UI.showBags()
 expect(_G.BagForeverBagFrame:IsShown(), "Unified bag window opens")
+expect(_G.BagForeverBagFrame._mailBtn and _G.BagForeverBagFrame._mailBtn._alertDot and _G.BagForeverBagFrame._mailBtn._alertDot:IsShown(),
+	"Toolbar mail icon displays expiring-mail alert dot when mail expires within 3 days")
 expect(ns.Core.db().showKeyring == false and _G.BagForeverBagFrame._slotsByBag[-1] == nil,
 	"Keyring starts collapsed by default until clicked in the bag bar")
 ns.UI.showBank()
 expect(_G.BagForeverBankFrame:IsShown(), "Offline bank window opens away from banker")
+ns.UI.openMail("", true)
+expect(_G.BagForeverMailFrame and _G.BagForeverMailFrame:IsShown(), "Offline mailbox viewer opens with all-character expiry timers")
 ns.UI.openSearch("silk")
 expect(_G.BagForeverSearchFrame:IsShown(), "All-characters search window opens")
 
@@ -636,5 +692,70 @@ local NOBODY_LINK = "|cffffffff|Hitem:12345::::::::60:::::::|h[Nobody's Item]|h|
 ns.Tooltip.appendCounts(GameTooltip, NOBODY_LINK, 12345)
 fire("GET_ITEM_INFO_RECEIVED", 12345, true)
 expect(ns.Core.db().items[12345] == nil, "Items nobody owns are not saved from tooltips or item info")
+
+-- 13. Mail expiry
+local function mailSilkOf(charName)
+	for _, e in ipairs(ns.Store.getItemCounts(4306).entries) do
+		if e.name == charName then return e.mail end
+	end
+	return 0
+end
+local realTime = time
+
+-- 13a. COD mail to an alt gets the game's 3-day limit, not 30 days
+GetSendMailCOD = function() return 5000 end
+SendMail("Demir Kaya", "COD Silk", "")
+fire("MAIL_SEND_SUCCESS")
+GetSendMailCOD = function() return 0 end
+local codLeft
+for _, e in ipairs(ns.Store.getMailEntries({ realm = ns.Store.current(), charKey = "Demir Kaya" }).entries) do
+	if e.cod then codLeft = e.secondsLeft end
+end
+expect(codLeft and codLeft > 2.9 * 86400 and codLeft <= 3 * 86400, "COD mail sent to an alt counts down from 3 days")
+expect(mailSilkOf("Demir Kaya") == 20, "Demir Kaya has 10 + 10 COD Silk Cloth in the mailbox")
+
+-- 13b. Mail past its expiry has gone back or been deleted: it leaves counts, gold, alerts and the mail list,
+-- also when the counts were cached before it ran out
+time = function() return realTime() + 4 * 86400 end
+expect(mailSilkOf("Demir Kaya") == 10, "After 4 days the unpaid COD Silk Cloth is no longer counted")
+expect(ns.Store.getExpiringMailSummary(3).count == 0, "Expired mail (the 1.5-day auction mail) raises no alert")
+ns.UI.refreshMail()
+expect(not _G.BagForeverBagFrame._mailBtn._alertDot:IsShown(), "Mail alert dot hides when nothing is about to expire")
+time = function() return realTime() + 31 * 86400 end
+expect(mailSilkOf("Demir Kaya") == 0 and mailSilkOf("Aren Stormfeather") == 0, "After 31 days no mailed Silk Cloth is counted")
+expect(ns.Store.getAllMoney().totalMail == 0, "Gold in expired mail is not added to the gold total")
+expect(#ns.Store.getMailEntries({ allChars = true }).entries == 0, "Expired mail is not listed in the mail window")
+time = realTime
+
+-- 13c. "/bagf posta tümü" shows every character's mail instead of searching for "tümü"
+_G.BagForeverMailFrame:Hide()
+_G.BagForeverMailFrame._allChars = false
+SlashCmdList["BAGFOREVER"]("posta tümü")
+expect(_G.BagForeverMailFrame:IsShown() and _G.BagForeverMailFrame._allChars == true
+	and (_G.BagForeverMailFrame._box:GetText() or "") == "", "/bagf posta tümü opens the all-characters mail list")
+
+-- 13d. Each mail row says whether the mail goes back to the sender or is deleted when it runs out
+local function mailRowFor(test)
+	for _, row in ipairs(_G.BagForeverMailFrame._rows) do
+		if row._entry and row:IsShown() and test(row._entry) then return row end
+	end
+end
+local potRow = mailRowFor(function(e) return e.itemID == 118 end)
+local woolRow = mailRowFor(function(e) return e.itemID == 2592 end)
+expect(potRow and potRow._fate:GetText():find("silinir", 1, true) ~= nil,
+	"Mail window: auction house potion shows it is deleted when time runs out")
+expect(woolRow and woolRow._fate:GetText():find("iade", 1, true) ~= nil and woolRow._timer:GetText():find("gün", 1, true) ~= nil,
+	"Mail window: a player's Wool Cloth shows days left, then returned")
+
+-- 13e. Mail saved by 0.1.0 has no time: the row shows "?" and the window says to open that mailbox once
+local demirChar = ns.Store.getCharData(ns.Store.current(), "Demir Kaya")
+demirChar.mail = { [13] = "4306;5" }
+demirChar.mailGold = nil
+ns.UI.refreshMail()
+local oldRow = mailRowFor(function(e) return e.charKey == "Demir Kaya" end)
+expect(oldRow and oldRow._timer:GetText():find("?", 1, true) ~= nil and oldRow._fate:GetText() == "",
+	"Mail window: mail saved without a time shows ?")
+expect(_G.BagForeverMailFrame._hint:GetText():find("bir kez", 1, true) ~= nil,
+	"Mail window tells to open that character's mailbox once when a time is unknown")
 
 print("SIM DONE")

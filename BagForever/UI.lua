@@ -11,7 +11,7 @@ ns.UI = UI
 local db
 local initialized = false
 local viewRealm, viewCharKey
-local bagWin, bankWin, searchWin, settingsWin, charMenu, minimapBtn
+local bagWin, bankWin, searchWin, mailWin, settingsWin, charMenu, minimapBtn
 local dummyBtn
 local searchQuery = ""
 local layoutPendingAfterCombat = false
@@ -547,6 +547,14 @@ local function showCharMenu(anchorBtn)
 	charMenu._anchor = anchorBtn
 
 	local chars = Store.listCharacters()
+	local expSummary = Store.getExpiringMailSummary(3)
+	local expByChar = {}
+	if expSummary and expSummary.chars then
+		for i = 1, #expSummary.chars do
+			local ec = expSummary.chars[i]
+			expByChar[ec.realm .. "\0" .. ec.charKey] = ec.minSecondsLeft
+		end
+	end
 	local vRealm, vKey = getViewedChar()
 	local rowH = 22
 	for i = 1, #charMenu._rows do charMenu._rows[i]:Hide() end
@@ -572,13 +580,19 @@ local function showCharMenu(anchorBtn)
 		row:SetPoint("TOPRIGHT", -10, -10 - (i - 1) * rowH)
 		local mark = (c.realm == vRealm and c.charKey == vKey) and "* " or "  "
 		local curTag = c.isCurrent and (" |cffffd100" .. L("(Şu an)", "(Now)") .. "|r") or ""
-		setText(row._left, mark .. ns.colorizeClass(c.name, c.class) .. curTag)
+		local expSec = expByChar[c.realm .. "\0" .. c.charKey]
+		local mailWarn = expSec and (" " .. P.formatTimeLeftColored(expSec, L)) or ""
+		setText(row._left, mark .. ns.colorizeClass(c.name, c.class) .. curTag .. mailWarn)
 		setText(row._right, P.formatMoney(c.money, "icons"))
 		row:SetScript("OnClick", function()
 			viewRealm, viewCharKey = c.realm, c.charKey
 			charMenu:Hide()
 			UI.refreshBags(true)
 			UI.refreshBank(true)
+			if mailWin and mailWin:IsShown() then
+				mailWin._allChars = false
+				UI.refreshMail()
+			end
 		end)
 		row:Show()
 	end
@@ -611,10 +625,18 @@ local function showMoneyTooltip(owner)
 		if not db.sameRealmOnly and e.realm ~= curRealm then
 			who = who .. " |cff999999(" .. ns.T(e.realm) .. ")|r"
 		end
-		GameTooltip:AddDoubleLine(who, P.formatMoney(e.money, "icons"))
+		local valTxt = P.formatMoney(e.money, "icons")
+		if e.mailMoney and e.mailMoney > 0 then
+			valTxt = valTxt .. " |cffaaaaaa(+" .. P.formatMoney(e.mailMoney, "icons") .. " " .. ns.T(L("Posta", "Mail")) .. ")|r"
+		end
+		GameTooltip:AddDoubleLine(who, valTxt)
 	end
 	GameTooltip:AddLine(" ")
-	GameTooltip:AddDoubleLine("|cffffd100" .. ns.T(L("Toplam", "Total")) .. "|r", P.formatMoney(data.total, "icons"))
+	local totTxt = P.formatMoney(data.total, "icons")
+	if data.totalMail and data.totalMail > 0 then
+		totTxt = totTxt .. " |cffaaaaaa(+" .. P.formatMoney(data.totalMail, "icons") .. " " .. ns.T(L("Posta", "Mail")) .. ")|r"
+	end
+	GameTooltip:AddDoubleLine("|cffffd100" .. ns.T(L("Toplam", "Total")) .. "|r", totTxt)
 	GameTooltip:Show()
 end
 
@@ -647,7 +669,31 @@ local function createContainerWindow(name, isBank, saveKey)
 	local allBtn = createIconButton(toolbar, 22, "Interface\\Icons\\INV_Misc_Spyglass_03", function()
 		UI.openSearch(win._searchBox and win._searchBox:GetText() or "")
 	end, L("Tüm Karakterlerde Ara", "Search All Characters"), L("Hangi karakterde hangi eşyadan kaç adet var?", "Find item counts across all saved characters"))
-	allBtn:SetPoint("RIGHT", optBtn, "LEFT", -3, 0)
+	allBtn:SetPoint("RIGHT", optBtn, "LEFT", -2, 0)
+
+	local mailBtn = createIconButton(toolbar, 22, "Interface\\Icons\\INV_Letter_15", function()
+		UI.toggleMail()
+	end, L("Posta Kutusu (Çevrimdışı)", "Mailbox (Offline)"), function()
+		local base = L("Karakterlerin posta kutularındaki eşyaları ve kalan gün sayaçlarını gör",
+			"Inspect cached mailbox items & expiry countdowns across characters")
+		local exp = Store.getExpiringMailSummary(3)
+		if exp and exp.count > 0 then
+			local warns = {}
+			for i = 1, math.min(#exp.chars, 3) do
+				local ec = exp.chars[i]
+				warns[#warns + 1] = ec.name .. " (" .. P.formatTimeLeft(ec.minSecondsLeft, L) .. ")"
+			end
+			return base .. "\n|cffff5555" .. L("Süresi dolmak üzere: ", "Expiring soon: ") .. table.concat(warns, ", ") .. "|r"
+		end
+		return base
+	end)
+	mailBtn:SetPoint("RIGHT", allBtn, "LEFT", -2, 0)
+	local mailAlert = mailBtn:CreateTexture(nil, "OVERLAY", nil, 3)
+	mailAlert:SetSize(7, 7)
+	mailAlert:SetPoint("TOPRIGHT", 1, 1)
+	mailAlert:SetColorTexture(1.0, 0.22, 0.22, 0.98)
+	mailAlert:Hide()
+	mailBtn._alertDot = mailAlert
 
 	local switchIcon = isBank and "Interface\\Buttons\\Button-Backpack-Up" or "Interface\\Icons\\INV_Box_02"
 	local switchTitle = isBank and L("Çanta", "Bags") or L("Banka", "Bank")
@@ -656,12 +702,12 @@ local function createContainerWindow(name, isBank, saveKey)
 	local switchBtn = createIconButton(toolbar, 22, switchIcon, function()
 		if isBank then UI.toggleBags() else UI.toggleBank() end
 	end, switchTitle, switchDesc)
-	switchBtn:SetPoint("RIGHT", allBtn, "LEFT", -3, 0)
+	switchBtn:SetPoint("RIGHT", mailBtn, "LEFT", -2, 0)
 
 	local charBtn = createIconButton(toolbar, 22, "Interface\\Icons\\INV_Misc_GroupLooking", function(self)
 		showCharMenu(self)
-	end, L("Karakterler", "Characters"), L("Diğer karakterlerin çantasını ve bankasını çevrimdışı gör", "Inspect other characters' bags and bank offline"))
-	charBtn:SetPoint("RIGHT", switchBtn, "LEFT", -3, 0)
+	end, L("Karakterler", "Characters"), L("Diğer karakterlerin çantasını, bankasını ve postasını çevrimdışı gör", "Inspect other characters' bags, bank, and mail offline"))
+	charBtn:SetPoint("RIGHT", switchBtn, "LEFT", -2, 0)
 
 	local sortBtn = createIconButton(toolbar, 22, SORT_TEX, function(_, button)
 		if button == "RightButton" then
@@ -689,7 +735,7 @@ local function createContainerWindow(name, isBank, saveKey)
 			"Left click: Instant sort by type (Junk at bottom) + merge partial stacks\nYou can freely drag & drop items into any slot afterwards\nRight click: Toggle visual sorting (Now: ")
 			.. ((db and db.visualSort) and L("Açık", "On") or L("Kapalı", "Off")) .. ")"
 	end)
-	sortBtn:SetPoint("RIGHT", charBtn, "LEFT", -3, 0)
+	sortBtn:SetPoint("RIGHT", charBtn, "LEFT", -2, 0)
 
 	local searchBox = createSearchBox(toolbar, 110, L("Ara...", "Search..."), function(txt)
 		win._query = txt
@@ -700,6 +746,7 @@ local function createContainerWindow(name, isBank, saveKey)
 
 	win._optBtn = optBtn
 	win._allBtn = allBtn
+	win._mailBtn = mailBtn
 	win._switchBtn = switchBtn
 	win._charBtn = charBtn
 	win._sortBtn = sortBtn
@@ -1560,6 +1607,10 @@ function UI.refreshContainerWindow(win, relayout)
 	end
 	setText(win._slotSummary, summary)
 	setText(win._moneyText, P.formatMoney(ch and ch.money or 0, "icons"))
+	if win._mailBtn and win._mailBtn._alertDot then
+		local exp = Store.getExpiringMailSummary(3)
+		win._mailBtn._alertDot:SetShown(exp and exp.count > 0 or false)
+	end
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1581,6 +1632,7 @@ local function refreshSearchResults()
 	searchWin._offset = off
 
 	local curRealm = Store.current()
+	local nowTs = (time and time()) or 0
 	local grandTotal = 0
 	for i = 1, #results do grandTotal = grandTotal + results[i].total end
 
@@ -1597,7 +1649,11 @@ local function refreshSearchResults()
 			local parts = {}
 			for j = 1, #item.entries do
 				local e = item.entries[j]
-				local _, locText = P.formatLocations(e.bags, e.bank, e.equip, e.mail, L)
+				local mailTime
+				if e.mail and e.mail > 0 and e.mailExp and nowTs > 0 then
+					mailTime = P.formatMailTimeLeft(e.mailExp - nowTs, e.mailDel, L)
+				end
+				local _, locText = P.formatLocations(e.bags, e.bank, e.equip, e.mail, L, mailTime)
 				local who = ns.colorizeClass(e.name, e.class)
 				if not db.sameRealmOnly and e.realm ~= curRealm then
 					who = who .. " |cff888888(" .. e.realm .. ")|r"
@@ -1712,6 +1768,8 @@ local function buildSearchWindow()
 				elseif first.bank > 0 then
 					UI.showBank()
 					if bankWin and bankWin._searchBox then bankWin._searchBox:SetText(item.name) end
+				elseif first.mail > 0 then
+					UI.openMail(item.name, false)
 				end
 			end
 		end)
@@ -1730,6 +1788,281 @@ local function buildSearchWindow()
 
 	restorePosition(searchWin, "searchPos", "CENTER", 0, 20)
 	searchWin:Hide()
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Offline Mailbox Viewer & Live Expiry Countdown Window (Native Blizzard PortraitFrame)
+
+local MAIL_ROWS = 10
+local MAIL_ROW_H = 42
+
+local function refreshMailBadges()
+	local exp = Store.getExpiringMailSummary(3)
+	local show = exp and exp.count > 0 or false
+	if bagWin and bagWin._mailBtn and bagWin._mailBtn._alertDot then
+		bagWin._mailBtn._alertDot:SetShown(show)
+	end
+	if bankWin and bankWin._mailBtn and bankWin._mailBtn._alertDot then
+		bankWin._mailBtn._alertDot:SetShown(show)
+	end
+end
+
+local function refreshMailList()
+	if not mailWin or not db then return end
+	local realm, charKey, ch = getViewedChar()
+	local allChars = mailWin._allChars and true or false
+	local q = mailWin._box and mailWin._box:GetText() or ""
+
+	if allChars then
+		setWindowTitle(mailWin, L("Posta", "Mailbox") .. " - " .. L("Tüm Karakterler", "All Characters"))
+	else
+		local isCurrent = Store.isCurrentChar(realm, charKey)
+		local live = isCurrent and Store.atMail
+		local who = ch and ns.colorizeClass(ch.name or charKey, ch.class) or charKey
+		local tag = live and (" |cff44dd88(" .. L("Canlı", "Live") .. ")|r")
+			or (" |cffaaaaaa(" .. L("Çevrimdışı", "Offline") .. ")|r")
+		setWindowTitle(mailWin, L("Posta", "Mailbox") .. " - " .. who .. tag)
+	end
+
+	if mailWin._scopeBtn then
+		setText(mailWin._scopeBtn, allChars and L("Tek Kar.", "1 Char") or L("Tümü", "All"))
+	end
+
+	local data = Store.getMailEntries({
+		allChars = allChars,
+		realm = realm,
+		charKey = charKey,
+		query = q,
+	})
+	local entries = data.entries or {}
+	mailWin._entries = entries
+
+	local maxOff = math.max(0, #entries - MAIL_ROWS)
+	local off = math.min(mailWin._offset or 0, maxOff)
+	if off < 0 then off = 0 end
+	mailWin._offset = off
+
+	local curRealm = Store.current()
+	for i = 1, MAIL_ROWS do
+		local row = mailWin._rows[i]
+		local e = entries[off + i]
+		if e then
+			row._entry = e
+			row._icon:SetTexture(e.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+
+			if e.kind == "gold" then
+				setText(row._name, P.formatMoney(e.amount, "icons"))
+			else
+				local _, _, _, hex = ns.qualityColor(e.quality)
+				local cntStr = (e.count and e.count > 1) and (" |cffffd100x" .. tostring(e.count) .. "|r") or ""
+				local codStr = (e.cod and e.cod > 0) and (" |cffff5555[COD " .. P.formatMoney(e.cod, false) .. "]|r") or ""
+				setText(row._name, "|c" .. hex .. (e.name or "?") .. "|r" .. cntStr .. codStr)
+			end
+
+			local subParts = {}
+			if allChars then
+				local who = ns.colorizeClass(e.charName or e.charKey, e.class)
+				if not db.sameRealmOnly and e.realm and e.realm ~= curRealm then
+					who = who .. " |cff888888(" .. e.realm .. ")|r"
+				end
+				subParts[#subParts + 1] = who
+			end
+			if e.from and e.from ~= "" then
+				subParts[#subParts + 1] = L("Gönderen: ", "From: ") .. "|cffffffff" .. e.from .. "|r"
+			end
+			if e.sub and e.sub ~= "" and e.sub ~= e.name then
+				subParts[#subParts + 1] = "|cffaaaaaa" .. e.sub .. "|r"
+			end
+			if e.ret then
+				subParts[#subParts + 1] = "|cffffaa44(" .. L("İade", "Returned") .. ")|r"
+			end
+			setText(row._sub, table.concat(subParts, "  |cff777777-|r  "))
+
+			if e.secondsLeft ~= nil then
+				setText(row._timer, P.formatTimeLeftColored(e.secondsLeft, L))
+				setText(row._fate, P.mailFate(e.del, L))
+			else
+				-- Saved before Bag Forever kept mail times (0.1.0): known after that character opens the mailbox.
+				setText(row._timer, "|cff888888?|r")
+				setText(row._fate, "")
+			end
+			row:Show()
+		else
+			row._entry = nil
+			row:Hide()
+		end
+	end
+
+	local statusStr = string.format(L("%d ek (%d eşya)", "%d entry(s) (%d item(s))"), #entries, data.totalItems or 0)
+	if data.totalGold and data.totalGold > 0 then
+		statusStr = statusStr .. "  +  " .. P.formatMoney(data.totalGold, "icons")
+	end
+	setText(mailWin._status, statusStr)
+
+	local unknownTime = false
+	for i = 1, #entries do
+		if entries[i].secondsLeft == nil then unknownTime = true break end
+	end
+	if unknownTime then
+		setText(mailWin._hint, "|cffffb833" .. L("Süre yoksa: o karakterle posta kutusunu bir kez aç", "No time? Open that character's mailbox once") .. "|r")
+	else
+		setText(mailWin._hint, L("Süresi en yakın olan en üstte", "Soonest expiring first"))
+	end
+
+	if #entries == 0 then
+		if not allChars and not data.scanned and q == "" then
+			setText(mailWin._empty, L("Bu karakterle henüz posta kutusu açılmadı.\nPosta kutusunu bir kez açınca otomatik kaydedilecek.",
+				"Mailbox not scanned yet for this character.\nOpen the mailbox once to cache items & timers."))
+		elseif q ~= "" then
+			setText(mailWin._empty, L("Eşleşen posta bulunamadı.", "No matching mail found."))
+		else
+			setText(mailWin._empty, L("Posta kutusu boş.", "Mailbox is empty."))
+		end
+		mailWin._empty:Show()
+	else
+		mailWin._empty:Hide()
+	end
+	refreshMailBadges()
+end
+
+local function buildMailWindow()
+	mailWin = createBlizzardWindow("BagForeverMailFrame", 520, 520, "mailPos")
+	mailWin._offset = 0
+	mailWin._entries = {}
+	mailWin._rows = {}
+	mailWin._allChars = false
+	setWindowTitle(mailWin, "Bag Forever - " .. L("Posta Kutusu", "Mailbox"))
+
+	local scopeBtn = createButton(mailWin, 64, 22, L("Tümü", "All"), function()
+		mailWin._allChars = not mailWin._allChars
+		mailWin._offset = 0
+		refreshMailList()
+	end, L("Tek karakter / tüm karakterler arasında geç", "Switch between current character and all characters"))
+	scopeBtn:SetPoint("TOPRIGHT", -14, -30)
+	mailWin._scopeBtn = scopeBtn
+
+	local charBtn = createIconButton(mailWin, 22, "Interface\\Icons\\INV_Misc_GroupLooking", function(self)
+		showCharMenu(self)
+	end, L("Karakterler", "Characters"), L("Diğer karakterlerin posta kutusunu seç", "Select another character's mailbox"))
+	charBtn:SetPoint("RIGHT", scopeBtn, "LEFT", -5, 0)
+
+	local box = createSearchBox(mailWin, 320, L("Eşya, gönderen veya karakter ara...", "Search item, sender, or character..."), function()
+		mailWin._offset = 0
+		refreshMailList()
+	end)
+	box:SetPoint("TOPLEFT", 66, -32)
+	box:SetPoint("RIGHT", charBtn, "LEFT", -8, 0)
+	mailWin._box = box
+
+	local inset = createInset(mailWin)
+	inset:SetPoint("TOPLEFT", 10, -60)
+	inset:SetPoint("BOTTOMRIGHT", -10, 28)
+
+	local listArea = CreateFrame("Frame", nil, inset)
+	listArea:SetPoint("TOPLEFT", 6, -6)
+	listArea:SetPoint("BOTTOMRIGHT", -6, 6)
+	listArea:EnableMouseWheel(true)
+	listArea:SetScript("OnMouseWheel", function(_, delta)
+		local maxOff = math.max(0, #(mailWin._entries or {}) - MAIL_ROWS)
+		mailWin._offset = math.max(0, math.min(maxOff, (mailWin._offset or 0) - delta * 2))
+		refreshMailList()
+	end)
+
+	local empty = listArea:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+	empty:SetPoint("CENTER", 0, 0)
+	empty:SetWidth(360)
+	empty:SetJustifyH("CENTER")
+	empty:Hide()
+	mailWin._empty = empty
+
+	for i = 1, MAIL_ROWS do
+		local row = CreateFrame("Button", nil, listArea)
+		row:SetHeight(MAIL_ROW_H)
+		row:SetPoint("TOPLEFT", 0, -(i - 1) * MAIL_ROW_H)
+		row:SetPoint("TOPRIGHT", 0, -(i - 1) * MAIL_ROW_H)
+
+		local bg = row:CreateTexture(nil, "BACKGROUND")
+		bg:SetAllPoints()
+		bg:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0.01)
+
+		local hl = row:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints()
+		hl:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+		hl:SetBlendMode("ADD")
+
+		local icon = row:CreateTexture(nil, "ARTWORK")
+		icon:SetSize(30, 30)
+		icon:SetPoint("LEFT", 6, 0)
+
+		local nameFs = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		nameFs:SetPoint("TOPLEFT", icon, "TOPRIGHT", 8, -4)
+		nameFs:SetPoint("RIGHT", -84, 0)
+		nameFs:SetJustifyH("LEFT")
+
+		local timerFs = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		timerFs:SetPoint("TOPRIGHT", -8, -4)
+		timerFs:SetJustifyH("RIGHT")
+
+		-- Under the timer: what happens when the mail runs out (returned to the sender, or deleted).
+		local fateFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		fateFs:SetPoint("BOTTOMRIGHT", -8, 4)
+		fateFs:SetJustifyH("RIGHT")
+
+		local subFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		subFs:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT", 8, 4)
+		subFs:SetPoint("RIGHT", -84, 0)
+		subFs:SetJustifyH("LEFT")
+
+		row._icon, row._name, row._timer, row._sub, row._fate = icon, nameFs, timerFs, subFs, fateFs
+
+		row:SetScript("OnEnter", function(self)
+			local e = self._entry
+			if not (e and GameTooltip) then return end
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			if e.kind == "item" and e.link then
+				pcall(GameTooltip.SetHyperlink, GameTooltip, e.link)
+			else
+				GameTooltip:AddLine(ns.T(L("Postadaki Altın", "Attached Mail Gold")), 1, 0.82, 0)
+				GameTooltip:AddLine(P.formatMoney(e.amount or 0, "icons"), 1, 1, 1)
+				if e.from then GameTooltip:AddLine(ns.T(L("Gönderen: ", "From: ") .. e.from), 0.85, 0.85, 0.85) end
+			end
+			GameTooltip:AddLine(" ")
+			if e.secondsLeft ~= nil then
+				local label = e.del and L("Silinmesine kalan:", "Deleted in:")
+					or L("Gönderene iadesine kalan:", "Returned to sender in:")
+				GameTooltip:AddDoubleLine(ns.T(label), ns.T(P.formatTimeLeftColored(e.secondsLeft, L)), 0.85, 0.85, 0.85)
+			else
+				GameTooltip:AddLine(ns.T(L("Kalan süre bilinmiyor: bu karakterle posta kutusunu bir kez aç.",
+					"Time left unknown: open this character's mailbox once.")), 1, 0.72, 0.2, true)
+			end
+			GameTooltip:Show()
+		end)
+		row:SetScript("OnLeave", function()
+			if GameTooltip then GameTooltip:Hide() end
+		end)
+		row:SetScript("OnClick", function(self)
+			local e = self._entry
+			if not e then return end
+			if IsShiftKeyDown and IsShiftKeyDown() and HandleModifiedItemClick and e.link then
+				pcall(HandleModifiedItemClick, e.link)
+			end
+		end)
+
+		row:Hide()
+		mailWin._rows[i] = row
+	end
+
+	local status = mailWin:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	status:SetPoint("BOTTOMLEFT", 14, 9)
+	mailWin._status = status
+
+	local hint = mailWin:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	hint:SetPoint("BOTTOMRIGHT", -14, 9)
+	setText(hint, L("Süresi en yakın olan en üstte", "Soonest expiring first"))
+	mailWin._hint = hint
+
+	restorePosition(mailWin, "mailPos", "CENTER", 30, 0)
+	mailWin:Hide()
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -2004,8 +2337,10 @@ function UI.init(savedDb)
 	restorePosition(bankWin, "bankPos", "TOPLEFT", 40, -100)
 
 	buildSearchWindow()
+	buildMailWindow()
 	buildSettingsWindow()
 	buildMinimapButton()
+	refreshMailBadges()
 
 	-- Pre-allocate bag slots outside combat so opening bags in combat stays taint-free.
 	if not inCombat() then
@@ -2100,6 +2435,38 @@ end
 function UI.toggleSearch()
 	if not searchWin then return end
 	if searchWin:IsShown() then searchWin:Hide() else UI.openSearch(searchQuery) end
+end
+
+function UI.openMail(initialQuery, allChars)
+	if not mailWin then return end
+	if allChars ~= nil then
+		mailWin._allChars = allChars and true or false
+	end
+	if type(initialQuery) == "string" and mailWin._box then
+		mailWin._box:SetText(initialQuery)
+	end
+	mailWin._offset = 0
+	refreshMailList()
+	mailWin:Show()
+end
+
+function UI.toggleMail(initialQuery)
+	if not mailWin then return end
+	if mailWin:IsShown() and (not initialQuery or initialQuery == "") then
+		mailWin:Hide()
+	else
+		local word = P.foldText(initialQuery or "")
+		local showAll = (word == "all" or word == "tumu" or word == "hepsi")
+		local q = showAll and "" or (initialQuery or "")
+		UI.openMail(q, showAll or mailWin._allChars)
+	end
+end
+
+function UI.refreshMail()
+	refreshMailBadges()
+	if mailWin and mailWin:IsShown() then
+		refreshMailList()
+	end
 end
 
 function UI.toggleSettings()
@@ -2198,16 +2565,19 @@ function UI.onItemInfoReceived()
 	UI.refreshBags(false)
 	UI.refreshBank(false)
 	UI.refreshSearch()
+	UI.refreshMail()
 end
 
 function UI.refreshAll()
 	UI.refreshBags(true)
 	UI.refreshBank(true)
 	UI.refreshSearch()
+	UI.refreshMail()
 end
 
 function UI.resetPositions()
 	if bagWin then restorePosition(bagWin, "bagPos", "BOTTOMRIGHT", -40, 80) end
 	if bankWin then restorePosition(bankWin, "bankPos", "TOPLEFT", 40, -100) end
 	if searchWin then restorePosition(searchWin, "searchPos", "CENTER", 0, 20) end
+	if mailWin then restorePosition(mailWin, "mailPos", "CENTER", 30, 0) end
 end

@@ -403,6 +403,7 @@ function Core.printSearch(query)
 		return
 	end
 	local curRealm = Store.current()
+	local nowTs = (time and time()) or 0
 	local maxShow = math.min(#results, 15)
 	Print(string.format(L("'%s' için %d eşya bulundu:", "'%s': found %d item(s):"), query, #results))
 	for i = 1, maxShow do
@@ -412,7 +413,11 @@ function Core.printSearch(query)
 		local parts = {}
 		for j = 1, #item.entries do
 			local e = item.entries[j]
-			local _, locText = P.formatLocations(e.bags, e.bank, e.equip, e.mail, L)
+			local mailTime
+			if e.mail and e.mail > 0 and e.mailExp and nowTs > 0 then
+				mailTime = P.formatMailTimeLeft(e.mailExp - nowTs, e.mailDel, L)
+			end
+			local _, locText = P.formatLocations(e.bags, e.bank, e.equip, e.mail, L, mailTime)
 			local who = ns.colorizeClass(e.name, e.class)
 			if not db.sameRealmOnly and e.realm ~= curRealm then
 				who = who .. "(" .. e.realm .. ")"
@@ -437,9 +442,17 @@ function Core.printGold()
 		if not db.sameRealmOnly and e.realm ~= curRealm then
 			who = who .. " (" .. e.realm .. ")"
 		end
-		Print("  " .. who .. ": " .. P.formatMoney(e.money, true))
+		local line = "  " .. who .. ": " .. P.formatMoney(e.money, true)
+		if e.mailMoney and e.mailMoney > 0 then
+			line = line .. " |cffaaaaaa(+ " .. P.formatMoney(e.mailMoney, true) .. " " .. L("Posta", "Mail") .. ")|r"
+		end
+		Print(line)
 	end
-	Print(L("Toplam: ", "Total: ") .. P.formatMoney(data.total, true))
+	local totLine = L("Toplam: ", "Total: ") .. P.formatMoney(data.total, true)
+	if data.totalMail and data.totalMail > 0 then
+		totLine = totLine .. " |cffaaaaaa(+ " .. P.formatMoney(data.totalMail, true) .. " " .. L("Posta", "Mail") .. ")|r"
+	end
+	Print(totLine)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -455,6 +468,8 @@ local function onSlash(raw)
 		if ns.UI and ns.UI.toggleBags then ns.UI.toggleBags() else Print("v" .. ns.VERSION) end
 	elseif cmd == "bank" or cmd == "banka" then
 		if ns.UI and ns.UI.toggleBank then ns.UI.toggleBank() end
+	elseif cmd == "mail" or cmd == "posta" then
+		if ns.UI and ns.UI.toggleMail then ns.UI.toggleMail(rest) end
 	elseif cmd == "search" or cmd == "find" or cmd == "ara" or cmd == "bul" then
 		if ns.UI and ns.UI.openSearch then
 			ns.UI.openSearch(rest)
@@ -534,12 +549,12 @@ local function onSlash(raw)
 			for i = start, #list do Print(list[i]) end
 		end
 	elseif cmd == "reset" then
-		db.bagPos, db.bankPos, db.searchPos = nil, nil, nil
+		db.bagPos, db.bankPos, db.searchPos, db.mailPos = nil, nil, nil, nil
 		if ns.UI and ns.UI.resetPositions then ns.UI.resetPositions() end
 		Print(L("Pencere konumları sıfırlandı.", "Window positions reset."))
 	elseif cmd == "help" or cmd == "yardim" then
-		Print(L("/bagf — çanta | /bagf bank — banka | /bagf sort — düzenle (junk alta) | /bagf copsil — ucuz çöp sil | /bagf loot — akıllı loot aç/kapat | /bagf fiyat 1s — eşik ayarla | /bagf ara [isim] | /bagf gold | /bagf lang tr|en",
-			"/bagf — bags | /bagf bank — bank | /bagf sort — sort by type (junk bottom) | /bagf deljunk — delete cheap junk | /bagf loot — toggle smart loot | /bagf price 1s — set limit | /bagf search [name] | /bagf gold | /bagf lang tr|en"))
+		Print(L("/bagf — çanta | /bagf bank — banka | /bagf posta — posta kutusu & kalan gün | /bagf sort — düzenle | /bagf copsil — ucuz çöp sil | /bagf loot — akıllı loot | /bagf fiyat 1s — eşik | /bagf ara [isim] | /bagf gold | /bagf lang tr|en",
+			"/bagf — bags | /bagf bank — bank | /bagf mail — mailbox & days left | /bagf sort — sort | /bagf deljunk — delete cheap junk | /bagf loot — smart loot | /bagf price 1s — limit | /bagf search [name] | /bagf gold | /bagf lang tr|en"))
 	else
 		-- Any other text searches directly across all characters in chat!
 		Core.printSearch(clean)
@@ -585,8 +600,8 @@ on("PLAYER_LOGIN", function()
 	if ns.Tooltip and ns.Tooltip.init then ns.Tooltip.init(db) end
 	installOverrides()
 	if SendMail and hooksecurefunc then
-		pcall(hooksecurefunc, "SendMail", function(recipient)
-			Store.onSendMail(recipient)
+		pcall(hooksecurefunc, "SendMail", function(recipient, subject)
+			Store.onSendMail(recipient, subject)
 		end)
 	end
 
@@ -646,12 +661,15 @@ on("PLAYER_LOGIN", function()
 		Store.scanLevel(level)
 	end)
 	on("MAIL_INBOX_UPDATE", function()
+		Store.mailInboxReady = true
 		Store.scanMail()
 		if ns.UI and ns.UI.refreshSearch then ns.UI.refreshSearch() end
+		if ns.UI and ns.UI.refreshMail then ns.UI.refreshMail() end
 	end)
 	on("MAIL_SEND_SUCCESS", function()
 		Store.onMailSendSuccess()
 		if ns.UI and ns.UI.refreshSearch then ns.UI.refreshSearch() end
+		if ns.UI and ns.UI.refreshMail then ns.UI.refreshMail() end
 	end)
 	on("MAIL_FAILED", function()
 		Store.onMailFailed()
@@ -694,9 +712,17 @@ on("PLAYER_LOGIN", function()
 		if db.replaceBags and db.autoOpenAtVendor and ns.UI and ns.UI.hideBags then ns.UI.hideBags() end
 	end)
 	on("MAIL_SHOW", function()
+		Store.atMail = true
+		Store.mailInboxReady = false
 		if db.replaceBags and db.autoOpenAtMail and ns.UI and ns.UI.showBags then ns.UI.showBags() end
 	end)
 	on("MAIL_CLOSED", function()
+		if Store.atMail and Store.mailInboxReady then
+			Store.scanMail()
+		end
+		Store.atMail = false
+		Store.mailInboxReady = false
+		if ns.UI and ns.UI.refreshMail then ns.UI.refreshMail() end
 		if db.replaceBags and db.autoOpenAtMail and ns.UI and ns.UI.hideBags then ns.UI.hideBags() end
 	end)
 	on("TRADE_SHOW", function()
@@ -705,11 +731,27 @@ on("PLAYER_LOGIN", function()
 	on("TRADE_CLOSED", function()
 		if db.replaceBags and db.autoOpenAtTrade and ns.UI and ns.UI.hideBags then ns.UI.hideBags() end
 	end)
+	local warnedMail = false
 	on("PLAYER_ENTERING_WORLD", function()
 		Store.scanInventoryBags()
 		Store.scanMoney()
 		syncBlizzardBagParents()
 		if ns.UI and ns.UI.init then ns.UI.init(db) end
+		if not warnedMail then
+			warnedMail = true
+			local exp = Store.getExpiringMailSummary(3)
+			if exp and exp.count > 0 then
+				local parts = {}
+				for i = 1, math.min(#exp.chars, 4) do
+					local c = exp.chars[i]
+					local tStr = P.formatTimeLeftColored(c.minSecondsLeft, L)
+					parts[#parts + 1] = ns.colorizeClass(c.name, c.class) .. " (" .. tStr .. ")"
+				end
+				Print(L("Süresi dolmak üzere olan postalar: ", "Expiring mail alert: ")
+					.. table.concat(parts, ", ")
+					.. L(" — görmek için /bagf posta", " — view with /bagf mail"))
+			end
+		end
 	end)
 
 	SLASH_BAGFOREVER1 = "/bagf"
@@ -724,6 +766,10 @@ end
 
 function BagForever_ToggleBank()
 	if ns.UI and ns.UI.toggleBank then ns.UI.toggleBank() end
+end
+
+function BagForever_ToggleMail()
+	if ns.UI and ns.UI.toggleMail then ns.UI.toggleMail() end
 end
 
 function BagForever_ToggleSearch()
