@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- **`0c` junk price limit preset:** added a `0c` quick-select button next to `25c`–`10s` in Settings so fresh/low-level characters can loot every gray item (even 1c–5c drops) with one click while keeping Smart Loot auto-loot and 1s window auto-close active.
+- **Stable Settings layout & sync:** fixed the width of the displayed junk limit value so buttons do not shift horizontally when toggling between `0c` and `10s`, and synced the Settings label when changed via `/bagf price`.
+
 ## 0.3.0
 
 - **New-item highlight:** newly looted, bought, crafted, or received items get a subtle warm golden border glow and corner sparkle on the `ARTWORK` layer (dims cleanly under Blizzard targeting overlays). Dragging, swapping, or sorting existing items never falsely marks them as new; hovering a slot clears its glow and closing the bag window clears the rest. Toggleable in Settings (`highlightNewItems`, on by default).

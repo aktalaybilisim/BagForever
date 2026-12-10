@@ -15,7 +15,7 @@ Bag Forever puts your bags in one window and your bank in another, and remembers
 - **Search All Characters**: type an item name or ID and see every match with its count on each character. Click a row to open it on that character, Shift + click to link it in chat. `/bagf silk` prints the same in chat.
 - **Gold**: hover your gold to see every character's gold (plus uncollected gold waiting in mail) and the total.
 - **Sort**: one click sorts by item type and fills up part stacks, with gray junk at the bottom. You can still drag items where you want them.
-- **Junk & auto-repair**: optionally sell all gray items and/or repair gear automatically when you open a vendor (both off until you turn them on), plus a Del Junk button that deletes your cheapest gray item below a price limit you pick (25c to 10s), one item per click.
+- **Junk & auto-repair**: optionally sell all gray items and/or repair gear automatically when you open a vendor (both off until you turn them on), plus a Del Junk button that deletes your cheapest gray item below a price limit you pick (0c to 10s), one item per click.
 - **Smart Loot** (off until you turn it on): gray items worth less than your price limit stay in the corpse when you loot. Hold Shift to loot everything. The loot window can close by itself afterwards.
 - **Opens with the vendor, the bank and the mailbox**, closes with Esc. Key bindings for bags, bank, mailbox, search, sort and Del Junk, and a minimap button.
 
@@ -56,7 +56,7 @@ Bag Forever çantalarınızı tek pencerede, bankanızı ayrı bir pencerede top
 - **Search All Characters**: bir eşya adı ya da ID yazın, her eşleşmeyi her karakterdeki adediyle görün. Bir satıra tıklayınca o karakterde açılır, Shift + tık sohbete bağlantısını koyar. `/bagf silk` aynısını sohbete yazar.
 - **Altın**: altınınızın üzerine gelince bütün karakterlerin altınını (postada bekleyen altınla birlikte) ve toplamı görürsünüz.
 - **Düzenleme**: tek tıkla eşyalar türüne göre dizilir, yarım yığınlar birleşir, gri çöpler en alta iner. Eşyaları yine istediğiniz yere sürükleyebilirsiniz.
-- **Çöp ve otomatik onarım**: satıcıyı açınca bütün gri eşyaları satar ve/veya ekipmanı otomatik onarır (ikisi de siz açana kadar kapalı); Del Junk düğmesi seçtiğiniz fiyat sınırının (25c ile 10s arası) altındaki en ucuz gri eşyayı siler, her tıkta bir eşya.
+- **Çöp ve otomatik onarım**: satıcıyı açınca bütün gri eşyaları satar ve/veya ekipmanı otomatik onarır (ikisi de siz açana kadar kapalı); Del Junk düğmesi seçtiğiniz fiyat sınırının (0c ile 10s arası) altındaki en ucuz gri eşyayı siler, her tıkta bir eşya.
 - **Smart Loot** (siz açana kadar kapalı): fiyat sınırınızın altındaki gri eşyalar loot sırasında cesette kalır. Hepsini almak için Shift'e basılı tutun. Loot penceresi ardından kendiliğinden kapanabilir.
 - **Satıcı, banka ve posta kutusuyla birlikte açılır**, Esc ile kapanır. Çanta, banka, posta, arama, düzenleme ve Del Junk için tuş atamaları, bir de minimap düğmesi var.
 

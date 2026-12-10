@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.3.0"
+ns.VERSION = "0.3.1"
 
 -- Game fonts (Friz Quadrata, Arial Narrow) lack ş, ğ, ı, Ş, Ğ, İ and show boxes.
 -- Every displayed string passes through ns.T; ns.realLetters = true keeps native glyphs (/bagf harf).

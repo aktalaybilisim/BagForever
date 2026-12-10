@@ -2439,10 +2439,13 @@ local function buildSettingsWindow()
 
 	local priceVal = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	priceVal:SetPoint("LEFT", priceLbl, "RIGHT", 6, 0)
+	priceVal:SetWidth(46)
+	priceVal:SetJustifyH("LEFT")
 	setText(priceVal, P.formatMoney(db.lootMinPrice or 50, "icons"))
 	settingsWin._priceVal = priceVal
 
 	local presets = {
+		{ label = "0c",  copper = 0 },
 		{ label = "25c", copper = 25 },
 		{ label = "50c", copper = 50 },
 		{ label = "1s",  copper = 100 },
@@ -2457,7 +2460,7 @@ local function buildSettingsWindow()
 			setText(priceVal, P.formatMoney(db.lootMinPrice, "icons"))
 			UI.refreshBags(false)
 		end)
-		pb:SetPoint("LEFT", prevBtn, "RIGHT", i == 1 and 10 or 3, 0)
+		pb:SetPoint("LEFT", prevBtn, "RIGHT", i == 1 and 4 or 3, 0)
 		prevBtn = pb
 	end
 
@@ -2716,6 +2719,9 @@ function UI.toggleSettings()
 	if settingsWin:IsShown() then
 		settingsWin:Hide()
 	else
+		if settingsWin._priceVal and db then
+			setText(settingsWin._priceVal, P.formatMoney(db.lootMinPrice or 50, "icons"))
+		end
 		refreshSettingsChars()
 		settingsWin:Show()
 	end

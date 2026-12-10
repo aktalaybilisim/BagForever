@@ -611,6 +611,14 @@ fire("LOOT_OPENED")
 runTimers()
 IsShiftKeyDown = function() return false end
 expect(#lootedSlots == 0 and lootClosed == false, "Holding Shift bypasses Smart Loot so loot window stays open")
+-- Setting Junk limit to 0c loots EVERYTHING including 5c gray junk and lists 0 deletable cheap junk
+db.lootMinPrice = 0
+wipe(lootedSlots); lootClosed = false
+fire("LOOT_CLOSED")
+fire("LOOT_OPENED")
+runTimers()
+expect(#lootedSlots == 4 and #ns.Sort.listCheapJunk() == 0, "Junk limit 0c loots all items (including 5c gray) and marks nothing for Del Junk")
+db.lootMinPrice = 50
 
 -- 11. Hardware-safe cheap junk deletion removes only < 50c junk (Ruined Pelt) and keeps 120c junk
 local cheapList = ns.Sort.listCheapJunk()
