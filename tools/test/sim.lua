@@ -301,8 +301,9 @@ C_Container = {
 		if not bd then return 0, 0 end
 		local used = 0
 		for _ in pairs(bd.items) do used = used + 1 end
-		return bd.size - used, 0
+		return bd.size - used, bd.family or 0
 	end,
+	GetBagName = function(b) return fakeBags[b] and fakeBags[b].name or nil end,
 	GetContainerItemInfo = function(b, s) return fakeBags[b] and fakeBags[b].items[s] end,
 	ContainerIDToInventoryID = function(b) return b > 0 and (19 + b) or nil end,
 	PickupContainerItem = function(b, s)
@@ -757,5 +758,43 @@ expect(oldRow and oldRow._timer:GetText():find("?", 1, true) ~= nil and oldRow._
 	"Mail window: mail saved without a time shows ?")
 expect(_G.BagForeverMailFrame._hint:GetText():find("bir kez", 1, true) ~= nil,
 	"Mail window tells to open that character's mailbox once when a time is unknown")
+
+-- 14. Specialty & profession bags (e.g. WoW Forever Apprentice's Skinning Satchel family=33554432 + Herb Bag 0x20):
+-- colored empty slots, separated into own sections with dividers, migrated out of old savedOrder.normal, and separated in footer count.
+fakeBags[3] = { size = 4, family = 0x0020, name = "Apprentice's Herb Pouch", items = {} }
+fakeBags[4] = {
+	size = 4,
+	family = 33554432,
+	name = "Apprentice's Skinning Satchel",
+	items = { [1] = { itemID = 4306, stackCount = 1, hyperlink = SILK_LINK, iconFileID = ITEM_DB[4306][10], quality = 1 } },
+}
+-- Simulate an older 0.2.0 SavedVariables visualOrder that still had bag 4 slots mixed inside savedOrder.normal
+local curR, curK, curCh = ns.Store.current()
+curCh.visualOrder = curCh.visualOrder or {}
+curCh.visualOrder.bags = curCh.visualOrder.bags or { normal = {}, junk = {}, reagent = {} }
+table.insert(curCh.visualOrder.bags.normal, 4001)
+table.insert(curCh.visualOrder.bags.normal, 4002)
+ns.Store.scanInventoryBags()
+ns.UI.refreshBags(true)
+
+local normalSlotBtn = _G.BagForeverBagFrame._slotsByBag[0][20]
+local skinEmptyBtn = _G.BagForeverBagFrame._slotsByBag[4][2]
+local herbEmptyBtn = _G.BagForeverBagFrame._slotsByBag[3][1]
+local reagEmptyBtn = _G.BagForeverBagFrame._slotsByBag[5][1]
+expect(normalSlotBtn and normalSlotBtn._bagTint and not normalSlotBtn._bagTint:IsShown(),
+	"Normal bag empty slot has no specialty tint")
+expect(skinEmptyBtn and skinEmptyBtn._bagTint and skinEmptyBtn._bagTint:IsShown(),
+	"Forever Skinning Satchel (family=33554432) empty slot shows saddle-leather tint")
+expect(herbEmptyBtn and herbEmptyBtn._bagTint and herbEmptyBtn._bagTint:IsShown(),
+	"Herb Bag (family=0x20) empty slot shows botanical green tint")
+expect(skinEmptyBtn._pt and normalSlotBtn._pt and skinEmptyBtn._pt[5] < normalSlotBtn._pt[5],
+	"Skinning Satchel slots migrate out of normal visualOrder into their own lower section")
+expect(herbEmptyBtn._pt and skinEmptyBtn._pt and herbEmptyBtn._pt[5] ~= skinEmptyBtn._pt[5],
+	"Herb Bag and Skinning Satchel render in separate profession sections")
+expect(reagEmptyBtn and reagEmptyBtn._pt and skinEmptyBtn._pt and reagEmptyBtn._pt[5] < skinEmptyBtn._pt[5],
+	"Reagent bag stays below profession specialty bags")
+local sumTxt = _G.BagForeverBagFrame._slotSummary:GetText() or ""
+expect(sumTxt:find("/ 32", 1, true) ~= nil and sumTxt:find("+4", 1, true) ~= nil and sumTxt:find("+3", 1, true) ~= nil and sumTxt:find("+8", 1, true) ~= nil,
+	"Footer separates normal free/total (/ 32) from Herb (+4), Skinning (+3), and Reagent (+8)")
 
 print("SIM DONE")

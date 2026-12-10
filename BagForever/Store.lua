@@ -1195,32 +1195,41 @@ function Store.getBagMeta(realm, charKey, isBank, bag)
 	if live then
 		local size = Store.getBagNumSlots(bag)
 		local free, family = Store.getBagFreeSlots(bag)
-		local icon
+		local icon, bagName
 		local invSlot = Store.bagToInvSlot(bag)
 		if invSlot and GetInventoryItemTexture then
 			local ok, tex = pcall(GetInventoryItemTexture, "player", invSlot)
 			if ok and tex then icon = tex end
 		end
-		return size, free, family, icon
+		bagName = Store.getBagName(bag)
+		if not bagName and invSlot and GetInventoryItemLink then
+			local ok, l = pcall(GetInventoryItemLink, "player", invSlot)
+			if ok and type(l) == "string" and not isSecret(l) then
+				local _, parsedName = P.parseItemLink(l)
+				bagName = parsedName
+			end
+		end
+		return size, free, family, icon, bagName
 	end
 
 	local ch = Store.getCharData(realm, charKey)
 	local map = ch and (isBank and ch.bank or ch.bags)
 	local bagData = map and map[bag]
 	if not bagData or not bagData.size or bagData.size <= 0 then
-		return 0, 0, 0, nil
+		return 0, 0, 0, nil, nil
 	end
 	local used = 0
 	if type(bagData.items) == "table" then
 		for _ in pairs(bagData.items) do used = used + 1 end
 	end
-	local icon
+	local icon, bagName
 	if bagData.link then
 		local bid = P.decodeSlot(bagData.link)
 		if bid then
 			local meta = Store.getItemMeta(bid)
 			icon = meta.icon
+			bagName = meta.name
 		end
 	end
-	return bagData.size, math.max(0, bagData.size - used), bagData.family or 0, icon
+	return bagData.size, math.max(0, bagData.size - used), bagData.family or 0, icon, bagName
 end

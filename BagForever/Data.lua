@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.2.0"
+ns.VERSION = "0.2.1"
 
 -- Game fonts (Friz Quadrata, Arial Narrow) lack ş, ğ, ı, Ş, Ğ, İ and show boxes.
 -- Every displayed string passes through ns.T; ns.realLetters = true keeps native glyphs (/bagf harf).
@@ -51,11 +51,19 @@ function ns.isTrackedBag(bag)
 	return ns.isBankBag(bag)
 end
 
+local function hasBit(val, mask)
+	if type(val) ~= "number" or type(mask) ~= "number" or val <= 0 or mask <= 0 then return false end
+	if bit and bit.band then
+		return bit.band(val, mask) ~= 0
+	end
+	return math.floor(val / mask) % 2 == 1
+end
+
 function ns.isKeyBag(bag, family)
 	if bag == ns.KEYRING_BAG then return true end
 	if Enum and Enum.BagIndex and Enum.BagIndex.Keyring and bag == Enum.BagIndex.Keyring then return true end
 	if family == 9 or family == 0x0100 then return true end
-	if bit and bit.band and type(family) == "number" and bit.band(family, 0x0100) ~= 0 then return true end
+	if hasBit(family, 0x0100) then return true end
 	return false
 end
 
@@ -64,14 +72,19 @@ function ns.isReagentBag(bag, family)
 	if REAGENTBANK_CONTAINER and bag == REAGENTBANK_CONTAINER then return true end
 	if Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag and bag == Enum.BagIndex.ReagentBag then return true end
 	if type(bag) == "number" and bag > ns.REGULAR_BAG_SLOTS and bag <= ns.NUM_BAG_SLOTS then return true end
-	if family == 0x0080000 then return true end
-	if bit and bit.band and type(family) == "number" and bit.band(family, 0x0800) ~= 0 then return true end
+	if family == 0x00080000 or hasBit(family, 0x00080000) then return true end
 	return false
+end
+
+function ns.isSpecialBag(bag, family)
+	if ns.isKeyBag(bag, family) or ns.isReagentBag(bag, family) then return false end
+	return type(family) == "number" and family > 0
 end
 
 function ns.getBagKind(bag, family)
 	if ns.isKeyBag(bag, family) then return "key" end
 	if ns.isReagentBag(bag, family) then return "reagent" end
+	if ns.isSpecialBag(bag, family) then return "special" end
 	return "normal"
 end
 
@@ -165,34 +178,111 @@ function ns.colorizeClass(name, classToken)
 	return "|c" .. ns.classHex(classToken) .. tostring(name) .. "|r"
 end
 
--- Distinct WoW-native slot tones for Reagent, Keyring, and profession bags.
--- wash = subtle translucent empty-slot tint; rim = outer NormalTexture frame tint.
+-- Distinct WoW-native slot tones for Reagent, Keyring, and every profession/specialty bag type.
+-- wash = translucent empty-slot tint; rim = outer NormalTexture frame & bag-bar border tint; hex = chat/footer color.
+ns.BAG_TONES = {
+	reagent     = { key = "reagent",     tr = "Malzeme Çantası",            en = "Reagent Bag",                   hex = "ff6beac2", wash = { 0.14, 0.72, 0.55, 0.28 }, rim = { 0.42, 0.92, 0.76 } },
+	key         = { key = "key",         tr = "Anahtarlık",                 en = "Keyring",                       hex = "ffffd657", wash = { 0.92, 0.68, 0.14, 0.28 }, rim = { 1.00, 0.84, 0.34 } },
+	quiver      = { key = "quiver",      tr = "Ok Kılıfı",                  en = "Quiver (Arrows)",               hex = "fff0e061", wash = { 0.78, 0.72, 0.22, 0.30 }, rim = { 0.94, 0.88, 0.38 } },
+	ammo        = { key = "ammo",        tr = "Mermi Kesesi",               en = "Ammo Pouch (Bullets)",          hex = "ffebbd5c", wash = { 0.78, 0.58, 0.22, 0.30 }, rim = { 0.92, 0.74, 0.36 } },
+	soul        = { key = "soul",        tr = "Ruh Çantası",                en = "Soul Bag",                      hex = "ffd180ff", wash = { 0.62, 0.26, 0.90, 0.32 }, rim = { 0.82, 0.50, 1.00 } },
+	leather     = { key = "leather",     tr = "Derici / Yüzme Çantası",     en = "Skinning / Leatherworking Bag", hex = "fff5a857", wash = { 0.82, 0.46, 0.18, 0.32 }, rim = { 0.96, 0.66, 0.34 } },
+	inscription = { key = "inscription", tr = "Yazıt Çantası",              en = "Inscription Bag",               hex = "ffa899ff", wash = { 0.44, 0.38, 0.92, 0.30 }, rim = { 0.66, 0.60, 1.00 } },
+	herb        = { key = "herb",        tr = "Bitki Çantası",              en = "Herb Bag",                      hex = "ff6bf570", wash = { 0.20, 0.80, 0.22, 0.32 }, rim = { 0.42, 0.96, 0.44 } },
+	enchant     = { key = "enchant",     tr = "Büyüleme Çantası",           en = "Enchanting Bag",                hex = "ff7ac7ff", wash = { 0.24, 0.56, 0.98, 0.32 }, rim = { 0.48, 0.78, 1.00 } },
+	engineering = { key = "engineering", tr = "Mühendislik Çantası",        en = "Engineering Bag",               hex = "ffffa342", wash = { 0.92, 0.46, 0.12, 0.32 }, rim = { 1.00, 0.64, 0.26 } },
+	gem         = { key = "gem",         tr = "Mücevher Çantası",           en = "Gem Bag",                       hex = "ffff75c2", wash = { 0.86, 0.24, 0.58, 0.32 }, rim = { 1.00, 0.46, 0.76 } },
+	mining      = { key = "mining",      tr = "Madencilik Çantası",         en = "Mining Bag",                    hex = "ffb8d6f5", wash = { 0.50, 0.62, 0.76, 0.32 }, rim = { 0.72, 0.84, 0.96 } },
+	fishing     = { key = "fishing",     tr = "Balıkçılık Çantası",         en = "Tackle Box (Fishing)",          hex = "ff5cd6ff", wash = { 0.10, 0.66, 0.88, 0.32 }, rim = { 0.36, 0.84, 1.00 } },
+	cooking     = { key = "cooking",     tr = "Aşçılık Çantası",            en = "Cooking Bag",                   hex = "ffff8066", wash = { 0.86, 0.30, 0.22, 0.32 }, rim = { 1.00, 0.50, 0.40 } },
+	special     = { key = "special",     tr = "Meslek Çantası",             en = "Profession Bag",                hex = "ffebb866", wash = { 0.76, 0.56, 0.26, 0.30 }, rim = { 0.92, 0.72, 0.40 } },
+}
+
 ns.BAG_KIND_TONES = {
-	reagent = { wash = { 0.14, 0.72, 0.55, 0.28 }, rim = { 0.42, 0.92, 0.76 } }, -- Emerald / teal
-	key     = { wash = { 0.92, 0.68, 0.14, 0.28 }, rim = { 1.00, 0.84, 0.34 } }, -- Warm antique gold
+	reagent = ns.BAG_TONES.reagent,
+	key     = ns.BAG_TONES.key,
 }
 
+-- Standard WoW GetContainerNumFreeSlots family bitmasks + WoW Forever custom profession masks.
 ns.BAG_FAMILY_TONES = {
-	[0x0001] = { wash = { 0.82, 0.66, 0.28, 0.22 }, rim = { 0.92, 0.78, 0.40 } }, -- Quiver
-	[0x0002] = { wash = { 0.82, 0.66, 0.28, 0.22 }, rim = { 0.92, 0.78, 0.40 } }, -- Ammo
-	[0x0004] = { wash = { 0.62, 0.30, 0.86, 0.24 }, rim = { 0.78, 0.48, 0.98 } }, -- Soul
-	[0x0008] = { wash = { 0.74, 0.48, 0.26, 0.22 }, rim = { 0.88, 0.62, 0.38 } }, -- Leather
-	[0x0020] = { wash = { 0.22, 0.76, 0.32, 0.24 }, rim = { 0.45, 0.92, 0.52 } }, -- Herb
-	[0x0040] = { wash = { 0.30, 0.58, 0.94, 0.24 }, rim = { 0.52, 0.76, 1.00 } }, -- Enchant
-	[0x0080] = { wash = { 0.84, 0.52, 0.22, 0.22 }, rim = { 0.95, 0.66, 0.34 } }, -- Engineering
-	[0x0400] = { wash = { 0.62, 0.54, 0.44, 0.22 }, rim = { 0.78, 0.70, 0.58 } }, -- Mining
+	[0x0001]     = ns.BAG_TONES.quiver,      -- Arrows (Quiver)
+	[0x0002]     = ns.BAG_TONES.ammo,        -- Bullets (Ammo Pouch)
+	[0x0004]     = ns.BAG_TONES.soul,        -- Soul Shards
+	[0x0008]     = ns.BAG_TONES.leather,     -- Leatherworking Supplies
+	[0x0010]     = ns.BAG_TONES.inscription, -- Inscription Supplies
+	[0x0020]     = ns.BAG_TONES.herb,        -- Herbs
+	[0x0040]     = ns.BAG_TONES.enchant,     -- Enchanting Supplies
+	[0x0080]     = ns.BAG_TONES.engineering, -- Engineering Supplies
+	[0x0200]     = ns.BAG_TONES.gem,         -- Gems / Jewelcrafting
+	[0x0400]     = ns.BAG_TONES.mining,      -- Mining Supplies
+	[0x0800]     = ns.BAG_TONES.fishing,     -- Tackle / Fishing (legacy/custom cores)
+	[0x1000]     = ns.BAG_TONES.cooking,     -- Cooking (custom cores)
+	[0x8000]     = ns.BAG_TONES.fishing,     -- Tackle Box (Fishing, MoP+)
+	[0x10000]    = ns.BAG_TONES.cooking,     -- Cooking Bag (MoP+)
+	[0x02000000] = ns.BAG_TONES.leather,     -- WoW Forever Skinning Satchel (33554432)
 }
 
-function ns.getBagTone(bag, family)
+-- Deterministic order for bitmask matching if a container carries combined family flags.
+local BAG_FAMILY_MASK_ORDER = {
+	0x02000000, 0x0020, 0x0400, 0x0008, 0x0004, 0x0040, 0x0080,
+	0x0200, 0x0010, 0x8000, 0x0800, 0x10000, 0x1000, 0x0001, 0x0002,
+}
+
+-- Keyword fallback for any custom server high-bit profession bag (e.g. WoW Forever Apprentice packs).
+local BAG_NAME_TONES = {
+	{ "herb",    ns.BAG_TONES.herb },
+	{ "botan",   ns.BAG_TONES.herb },
+	{ "bitki",   ns.BAG_TONES.herb },
+	{ "mining",  ns.BAG_TONES.mining },
+	{ "miner",   ns.BAG_TONES.mining },
+	{ "maden",   ns.BAG_TONES.mining },
+	{ "skin",    ns.BAG_TONES.leather },
+	{ "leather", ns.BAG_TONES.leather },
+	{ "hide",    ns.BAG_TONES.leather },
+	{ "trapper", ns.BAG_TONES.leather },
+	{ "deri",    ns.BAG_TONES.leather },
+	{ "soul",    ns.BAG_TONES.soul },
+	{ "felcloth", ns.BAG_TONES.soul },
+	{ "abyssal", ns.BAG_TONES.soul },
+	{ "enchant", ns.BAG_TONES.enchant },
+	{ "spellfire", ns.BAG_TONES.enchant },
+	{ "engin",   ns.BAG_TONES.engineering },
+	{ "toolbox", ns.BAG_TONES.engineering },
+	{ "gem",     ns.BAG_TONES.gem },
+	{ "jewel",   ns.BAG_TONES.gem },
+	{ "inscrib", ns.BAG_TONES.inscription },
+	{ "scribe",  ns.BAG_TONES.inscription },
+	{ "fish",    ns.BAG_TONES.fishing },
+	{ "tackle",  ns.BAG_TONES.fishing },
+	{ "lure",    ns.BAG_TONES.fishing },
+	{ "cook",    ns.BAG_TONES.cooking },
+	{ "refrig",  ns.BAG_TONES.cooking },
+	{ "quiver",  ns.BAG_TONES.quiver },
+	{ "arrow",   ns.BAG_TONES.quiver },
+	{ "ammo",    ns.BAG_TONES.ammo },
+	{ "bullet",  ns.BAG_TONES.ammo },
+	{ "bandolier", ns.BAG_TONES.ammo },
+	{ "reagent", ns.BAG_TONES.reagent },
+}
+
+function ns.getBagTone(bag, family, bagName)
 	local kind = ns.getBagKind(bag, family)
 	if ns.BAG_KIND_TONES[kind] then return ns.BAG_KIND_TONES[kind] end
 	if type(family) == "number" and family > 0 then
 		if ns.BAG_FAMILY_TONES[family] then return ns.BAG_FAMILY_TONES[family] end
-		if bit and bit.band then
-			for mask, tone in pairs(ns.BAG_FAMILY_TONES) do
-				if bit.band(family, mask) ~= 0 then return tone end
+		for i = 1, #BAG_FAMILY_MASK_ORDER do
+			local mask = BAG_FAMILY_MASK_ORDER[i]
+			if hasBit(family, mask) then return ns.BAG_FAMILY_TONES[mask] end
+		end
+		if type(bagName) == "string" and bagName ~= "" then
+			local low = bagName:lower()
+			for i = 1, #BAG_NAME_TONES do
+				if low:find(BAG_NAME_TONES[i][1], 1, true) then
+					return BAG_NAME_TONES[i][2]
+				end
 			end
 		end
+		return ns.BAG_TONES.special
 	end
 	return nil
 end

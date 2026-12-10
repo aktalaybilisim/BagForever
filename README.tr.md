@@ -2,7 +2,7 @@
 
 # Bag Forever
 
-Sürüm 0.2.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.2.1 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 **Bütün çantaların tek pencerede, her karakterindeki her eşya tek aramada.**
 
@@ -14,6 +14,7 @@ Bag Forever çantalarını tek pencerede, bankanı ayrı bir pencerede toplar ve
 
 ### Çanta ve banka
 - **Tek çanta penceresi:** bütün çantaların tek bir ızgarada; kalite çerçeveleri, işaretli görev eşyaları ve bir arama kutusuyla.
+- **Renkli ve ayrılmış meslek çantaları:** Bitki (Herb), Maden (Mining), Deri / Yüzme (Skinning / Leatherworking — WoW Forever'ın başlangıç toplama çantaları dahil), Ruh (Soul), Büyüleme (Enchanting), Mühendislik (Engineering), Mücevher (Gem), Yazıt (Inscription), Balıkçılık (Tackle Box), Aşçılık (Cooking), Ok/Mermi, Malzeme (Reagent) ve Anahtarlık (Keyring) çantalarının her biri kendi rengiyle boyanır, ayrı bölümde gösterilir ve alttaki boş slot sayacında normal çantalardan ayrı sayılır.
 - **Çanta çubuğu:** her çantanın boş yerini gösterir. Bir çantaya tıklayınca yalnızca onun yuvaları görünür; sürükleyerek ya da Shift + sağ tıkla değiştirir veya çıkarırsın. Keyring de çubuktan açılır.
 - **Her yerden banka:** bankacıdayken banka penceresi canlıdır; başka her yerde son ziyaretinde orada olanları gösterir. Yeni banka çanta yuvasını pencereden satın alabilirsin. Blizzard'ın kendi banka penceresi için bankacıyı Shift'e basılı tutarak aç.
 - **Satıcı, banka ve posta kutusuyla** birlikte açılır, Esc ile kapanır.
@@ -32,6 +33,8 @@ Bag Forever çantalarını tek pencerede, bankanı ayrı bir pencerede toplar ve
 <p align="center"><img src="media/shot_bank_tooltip.png" alt="Bir eşyanın her karakterde çantada ve bankada kaç tane olduğunu gösteren ipucu"></p>
 
 <p align="center"><img src="media/shot_search.png" alt="Search All Characters penceresi" width="47%"> <img src="media/shot_characters.png" alt="Characters düğmesi kayıtlı her karakteri altınıyla listeler" width="49%"></p>
+
+<p align="center"><img src="media/shot_mailbox.png" alt="Canlı kalan gün sayaçlı çevrimdışı posta kutusu penceresi" width="52%"></p>
 
 ### Düzenleme, çöp ve loot
 - **Düzenleme:** tek tıkla eşyalar türüne göre dizilir, yarım yığınlar birleşir, gri çöpler en alta iner. Eşyaları yine istediğin yere sürükleyebilirsin. Düzenleme düğmesine sağ tıklamak görsel sıralamayı açar ya da kapatır.
@@ -68,7 +71,7 @@ Bag Forever yalnızca gri eşyaları satar ve siler, görev eşyalarına hiç do
 
 ## Kurulum
 
-1. `BagForever-0.2.0.zip` dosyasını [sürümler](https://github.com/aktalaybilisim/BagForever/releases) sayfasından indir (ya da [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)'dan kur).
+1. `BagForever-0.2.1.zip` dosyasını [sürümler](https://github.com/aktalaybilisim/BagForever/releases) sayfasından indir (ya da [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)'dan kur).
 2. `BagForever` klasörünü oyunun `Interface\AddOns\` klasörüne çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\BagForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\BagForever`
@@ -82,7 +85,7 @@ npm install   # yalnızca ilk sefer
 npm test
 npm run globals
 
-# Sürüm zip'ini oluştur (.release\BagForever-0.2.0.zip)
+# Sürüm zip'ini oluştur (.release\BagForever-0.2.1.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 

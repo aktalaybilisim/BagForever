@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- **Color-coded & separated profession bags:** every specialty bag type (Skinning / Leatherworking including WoW Forever's `Apprentice's Skinning Satchel`, Herb, Mining, Soul, Enchanting, Engineering, Gem, Inscription, Tackle Box / Fishing, Cooking, Quiver, Ammo Pouch, Reagent Bag, and Keyring) now renders with a distinct WoW-native slot tint, colored border rim, and its own separated section with a matching divider in both bags and bank.
+- **Fallback for custom profession bags:** any non-zero bag family bitmask now falls back to bag-name matching and a warm amber-bronze default tone so specialty slots never blend in with normal black empty slots.
+- **Separate normal vs. specialty free slot counts:** the footer now shows normal bag free space separately (highlighting `0` in red when normal bags are full) with color-coded `+N` badges for profession and reagent bag space and a full breakdown tooltip on hover.
+- **Offline bag names & types:** bag bar tooltips now show the saved bag name even when inspecting offline characters, along with the bag's color-coded profession type.
+
 ## 0.2.0
 
 - **Mailbox viewer & live expiry countdowns:** open any character's saved mailbox (or all characters at once, soonest expiring first) from the envelope button on the bag/bank toolbar, `/bagf mail` (`/bagf posta`), or a key binding.

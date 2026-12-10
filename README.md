@@ -2,7 +2,7 @@
 
 # Bag Forever
 
-Version 0.2.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README](README.tr.md)
+Version 0.2.1 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README](README.tr.md)
 
 **All your bags in one window, and every item on every character one search away.**
 
@@ -14,6 +14,7 @@ Bag Forever puts your bags in one window and your bank in another, and remembers
 
 ### Bags and bank
 - **One bag window:** all your bags in one grid, with quality borders, quest items marked and a search box.
+- **Color-coded profession & specialty bags:** Herb, Mining, Skinning / Leatherworking (including WoW Forever's Apprentice gathering satchels), Soul, Enchanting, Engineering, Gem, Inscription, Fishing, Cooking, Quiver, Ammo, Reagent, and Keyring bags each get distinct slot tints, colored dividers, and separate free-slot badges in the footer so profession space is never mistaken for normal bag space.
 - **Bag bar:** shows each bag's free slots. Click a bag to see only its slots; drag it or Shift + right-click it to swap or take it off. The Keyring opens from the bar too.
 - **Bank anywhere:** at the banker the bank window is live; anywhere else it shows what was there on your last visit. Buy a new bank bag slot from the window. Hold Shift when you open the banker to get Blizzard's own bank window instead.
 - **Opens with** the vendor, the bank and the mailbox, closes with Esc.
@@ -32,6 +33,8 @@ Bag Forever puts your bags in one window and your bank in another, and remembers
 <p align="center"><img src="media/shot_bank_tooltip.png" alt="A tooltip showing how many of an item each character has, in bags and bank"></p>
 
 <p align="center"><img src="media/shot_search.png" alt="Search All Characters window" width="47%"> <img src="media/shot_characters.png" alt="The Characters button lists every saved character with its gold" width="49%"></p>
+
+<p align="center"><img src="media/shot_mailbox.png" alt="Offline mailbox viewer with live expiry timers" width="52%"></p>
 
 ### Sort, junk and loot
 - **Sort:** one click sorts by item type and fills up part stacks, with gray junk at the bottom. You can still drag items where you want them. Right-click the sort button to turn the visual sort on or off.
@@ -68,7 +71,7 @@ Bag Forever sells and deletes only gray items, never quest items, and only when 
 
 ## Installation
 
-1. Download `BagForever-0.2.0.zip` from the [releases](https://github.com/aktalaybilisim/BagForever/releases) (or install it from [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)).
+1. Download `BagForever-0.2.1.zip` from the [releases](https://github.com/aktalaybilisim/BagForever/releases) (or install it from [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)).
 2. Extract the `BagForever` folder into your client's `Interface\AddOns\` folder:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\BagForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\BagForever`
@@ -82,7 +85,7 @@ npm install   # first time only
 npm test
 npm run globals
 
-# Build the release zip (.release\BagForever-0.2.0.zip)
+# Build the release zip (.release\BagForever-0.2.1.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 

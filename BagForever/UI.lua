@@ -400,7 +400,7 @@ local function createSlotButton(proxy, bag, slot)
 	return btn
 end
 
-local function updateSlotButton(btn, info, family, query, focusedBag)
+local function updateSlotButton(btn, info, family, query, focusedBag, bagName)
 	btn._info = info
 	btn._cached = (info and info.cached) or (btn._forceCached and true or false)
 	if btn.SetMouseClickEnabled and btn._clickOff ~= btn._cached and not inCombat() then
@@ -414,7 +414,7 @@ local function updateSlotButton(btn, info, family, query, focusedBag)
 	if btn.IconOverlay then btn.IconOverlay:Hide() end
 
 	local nt = btn.GetNormalTexture and btn:GetNormalTexture()
-	local tone = ns.getBagTone(btn._bag, family)
+	local tone = ns.getBagTone(btn._bag, family, bagName)
 
 	if info then
 		local tex = info.icon or "Interface\\Icons\\INV_Misc_QuestionMark"
@@ -845,12 +845,8 @@ local function createContainerWindow(name, isBank, saveKey)
 	footer:SetPoint("BOTTOMLEFT", 12, 7)
 	footer:SetPoint("BOTTOMRIGHT", -12, 7)
 
-	local slotSummary = footer:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	slotSummary:SetPoint("LEFT", 2, 0)
-	win._slotSummary = slotSummary
-
 	local moneyBtn = CreateFrame("Button", nil, footer)
-	moneyBtn:SetSize(180, 20)
+	moneyBtn:SetSize(150, 20)
 	moneyBtn:SetPoint("RIGHT", 0, 0)
 	local moneyText = moneyBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	moneyText:SetPoint("RIGHT", -2, 0)
@@ -860,6 +856,43 @@ local function createContainerWindow(name, isBank, saveKey)
 		if ns.Core and ns.Core.printGold then ns.Core.printGold() end
 	end)
 	win._moneyText = moneyText
+
+	local summaryBtn = CreateFrame("Button", nil, footer)
+	summaryBtn:SetHeight(20)
+	summaryBtn:SetPoint("LEFT", 0, 0)
+	summaryBtn:SetPoint("RIGHT", moneyBtn, "LEFT", -4, 0)
+	local slotSummary = summaryBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	slotSummary:SetPoint("LEFT", 2, 0)
+	summaryBtn:SetScript("OnEnter", function(self)
+		local bd = win._spaceBreakdown
+		if not (GameTooltip and bd) then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(ns.T(isBank and L("Banka Alanı", "Bank Space") or L("Çanta Alanı", "Bag Space")), 1, 0.82, 0)
+		local nFreeStr = (bd.normalFree == 0 and bd.normalTotal > 0) and "|cffff55550|r" or tostring(bd.normalFree)
+		GameTooltip:AddDoubleLine(ns.T(L("Normal Çantalar", "Normal Bags")),
+			string.format(ns.T(L("%s / %d boş", "%s / %d free")), nFreeStr, bd.normalTotal), 1, 1, 1, 0.9, 0.9, 0.9)
+		for i = 1, #bd.specGroups do
+			local g = bd.specGroups[i]
+			local r, gr, b = g.tone.rim[1], g.tone.rim[2], g.tone.rim[3]
+			GameTooltip:AddDoubleLine(ns.T(L(g.tone.tr, g.tone.en)),
+				string.format(ns.T(L("%d / %d boş", "%d / %d free")), g.free, g.total), r, gr, b, r, gr, b)
+		end
+		if bd.reagTotal > 0 then
+			local rt = ns.BAG_TONES.reagent
+			GameTooltip:AddDoubleLine(ns.T(L(rt.tr, rt.en)),
+				string.format(ns.T(L("%d / %d boş", "%d / %d free")), bd.reagFree, bd.reagTotal),
+				rt.rim[1], rt.rim[2], rt.rim[3], rt.rim[1], rt.rim[2], rt.rim[3])
+		end
+		if bd.keyTotal > 0 and not isBank then
+			local kt = ns.BAG_TONES.key
+			GameTooltip:AddDoubleLine(ns.T(L(kt.tr, kt.en)),
+				string.format(ns.T(L("%d anahtar (%d boş)", "%d key(s) (%d free)")), bd.keyUsed, math.max(0, bd.keyTotal - bd.keyUsed)),
+				kt.rim[1], kt.rim[2], kt.rim[3], kt.rim[1], kt.rim[2], kt.rim[3])
+		end
+		GameTooltip:Show()
+	end)
+	summaryBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	win._slotSummary = slotSummary
 
 	win:SetScript("OnHide", function()
 		hideCharMenu()
@@ -956,7 +989,7 @@ local function refreshBagBar(win, bags, realm, charKey, cols, gridW)
 	local x = 0
 	for i = 1, #bags do
 		local bag = bags[i]
-		local size, free, family, icon = Store.getBagMeta(realm, charKey, win._isBank, bag)
+		local size, free, family, icon, bagName = Store.getBagMeta(realm, charKey, win._isBank, bag)
 		local b = win._bagButtons[i]
 		if not b then
 			b = CreateFrame("Button", nil, win._bagBar)
@@ -991,6 +1024,7 @@ local function refreshBagBar(win, bags, realm, charKey, cols, gridW)
 		x = x + ((cols and cols <= 6) and 23 or 26)
 
 		local kind = ns.getBagKind(bag, family)
+		local tone = ns.getBagTone(bag, family, bagName)
 		local isBankBagSlot = win._isBank and (not ns.BANK_BAG or bag ~= ns.BANK_BAG)
 		local bankIdx = isBankBagSlot and (bag - ns.NUM_BAG_SLOTS) or nil
 		local isPurchased = (not isBankBagSlot) or (bankPurchased == nil) or (bankIdx <= bankPurchased)
@@ -1021,7 +1055,6 @@ local function refreshBagBar(win, bags, realm, charKey, cols, gridW)
 			if b._lockTint then b._lockTint:Hide() end
 			if b._buyBadge then b._buyBadge:Hide() end
 
-			local tone = ns.getBagTone(bag, family)
 			if b._border then
 				if size <= 0 and isBankBagSlot then
 					b._border:SetVertexColor(0.45, 0.85, 0.55)
@@ -1086,11 +1119,15 @@ local function refreshBagBar(win, bags, realm, charKey, cols, gridW)
 			else
 				local liveName = isLive and Store.getBagName(bag) or nil
 				local label = liveName
+					or bagName
 					or (bag == ns.BACKPACK_BAG and L("Sırt Çantası", "Backpack"))
 					or (kind == "reagent" and L("Malzeme Çantası", "Reagent Bag"))
 					or (ns.BANK_BAG and bag == ns.BANK_BAG and L("Ana Banka", "Main Bank"))
 					or (L("Çanta #", "Bag #") .. tostring(bag))
 				GameTooltip:AddLine(ns.T(label), 1, 0.82, 0)
+				if tone and tone.rim then
+					GameTooltip:AddLine(ns.T(L(tone.tr, tone.en)), tone.rim[1], tone.rim[2], tone.rim[3])
+				end
 				GameTooltip:AddLine(ns.T(string.format(L("Boş: %d / %d (tıkla: filtrele)", "Free: %d / %d (click: filter)"), free, size)), 1, 1, 1)
 				if invSlot then
 					GameTooltip:AddLine(ns.T(L("Sürükle veya Shift+Sağ tık: çantayı çıkar / değiştir", "Drag or Shift+Right-click: swap / remove bag")), 0.75, 0.75, 0.75)
@@ -1176,6 +1213,27 @@ local function hasHiddenBags(win)
 	return false
 end
 
+-- Group specialty/profession bag slots into one clean section per profession tone (preserving first-seen order).
+local function appendSpecialSections(dst, entries)
+	if not entries or #entries == 0 then return end
+	local groups, byKey = {}, {}
+	for i = 1, #entries do
+		local e = entries[i]
+		local t = e.tone or ns.BAG_TONES.special
+		local k = t.key or tostring(e.family or 0)
+		local g = byKey[k]
+		if not g then
+			g = { kind = "special", tone = t, entries = {} }
+			byKey[k] = g
+			groups[#groups + 1] = g
+		end
+		g.entries[#g.entries + 1] = e
+	end
+	for i = 1, #groups do
+		dst[#dst + 1] = groups[i]
+	end
+end
+
 function UI.refreshContainerWindow(win, relayout)
 	if not win or not db then return end
 	local realm, charKey, ch = getViewedChar()
@@ -1198,21 +1256,41 @@ function UI.refreshContainerWindow(win, relayout)
 	local gap = 5
 	local barH = db.showBagBar and 28 or 0
 
-	-- Measure bags once so we can auto-fit cols & slotSize to the current screen before placing slots
+	-- Measure bags once so we can auto-fit cols & slotSize and track normal vs. specialty/reagent space separately
 	local bagInfos = {}
-	local totalSlots, freeSlots, keyUsed, keyTotal = 0, 0, 0, 0
+	local normalTotal, normalFree, specTotal, specFree, reagTotal, reagFree, keyUsed, keyTotal = 0, 0, 0, 0, 0, 0, 0, 0
+	local specGroups, specGroupByKey = {}, {}
 	for bi = 1, #bags do
 		local bag = bags[bi]
-		local size, free, family = Store.getBagMeta(realm, charKey, win._isBank, bag)
+		local size, free, family, _, bagName = Store.getBagMeta(realm, charKey, win._isBank, bag)
 		local kind = ns.getBagKind(bag, family)
+		local tone = ns.getBagTone(bag, family, bagName)
 		if kind == "key" then
 			keyTotal = keyTotal + size
 			keyUsed = keyUsed + math.max(0, size - free)
+		elseif kind == "reagent" then
+			reagTotal = reagTotal + size
+			reagFree = reagFree + free
+		elseif kind == "special" then
+			specTotal = specTotal + size
+			specFree = specFree + free
+			if size > 0 then
+				local t = tone or ns.BAG_TONES.special
+				local k = t.key or tostring(family)
+				local g = specGroupByKey[k]
+				if not g then
+					g = { tone = t, free = 0, total = 0 }
+					specGroupByKey[k] = g
+					specGroups[#specGroups + 1] = g
+				end
+				g.free = g.free + free
+				g.total = g.total + size
+			end
 		else
-			totalSlots = totalSlots + size
-			freeSlots = freeSlots + free
+			normalTotal = normalTotal + size
+			normalFree = normalFree + free
 		end
-		bagInfos[bi] = { bag = bag, size = size, free = free, family = family, kind = kind }
+		bagInfos[bi] = { bag = bag, size = size, free = free, family = family, kind = kind, bagName = bagName, tone = tone }
 	end
 
 	local SECTION_GAP = 12
@@ -1223,13 +1301,13 @@ function UI.refreshContainerWindow(win, relayout)
 
 	-- Build ordered item buckets ONCE (never inside the screen-fit loop!) for O(1) viewport math.
 	local normalItems, normalEmpty, junkItems = {}, {}, {}
-	local reagentSlots, rawSections = {}, {}
+	local specialSlots, reagentSlots, rawSections = {}, {}, {}
 	local slotLookup, slotOrderList = {}, {}
 	local keyBagInfos = {}
 
 	for bi = 1, #bagInfos do
 		local biInfo = bagInfos[bi]
-		local bag, size, family, kind = biInfo.bag, biInfo.size, biInfo.family, biInfo.kind
+		local bag, size, family, kind, bagName, tone = biInfo.bag, biInfo.size, biInfo.family, biInfo.kind, biInfo.bagName, biInfo.tone
 		if size > 0 and not win._hiddenBags[bag] then
 			if kind == "key" then
 				local maxUsed = 0
@@ -1237,16 +1315,19 @@ function UI.refreshContainerWindow(win, relayout)
 				for slot = 1, size do
 					local info = Store.getSlotInfo(realm, charKey, win._isBank, bag, slot)
 					if info then maxUsed = slot end
-					allKeyEntries[slot] = { bag = bag, slot = slot, family = family, info = info }
+					allKeyEntries[slot] = { bag = bag, slot = slot, family = family, bagName = bagName, info = info }
 				end
 				keyBagInfos[#keyBagInfos + 1] = { size = size, maxUsed = maxUsed, entries = allKeyEntries }
 			elseif useVisualSort and computeFreshSort then
 				for slot = 1, size do
 					local info = Store.getSlotInfo(realm, charKey, win._isBank, bag, slot)
-					local entry = { bag = bag, slot = slot, family = family, kind = kind, info = info }
+					local entry = { bag = bag, slot = slot, family = family, kind = kind, bagName = bagName, tone = tone, info = info }
 					if kind == "reagent" then
 						entry.sort = info and ns.Sort and ns.Sort.classifyItem(bag, slot, info, live) or nil
 						reagentSlots[#reagentSlots + 1] = entry
+					elseif kind == "special" then
+						entry.sort = info and ns.Sort and ns.Sort.classifyItem(bag, slot, info, live) or nil
+						specialSlots[#specialSlots + 1] = entry
 					elseif info then
 						entry.sort = ns.Sort and ns.Sort.classifyItem(bag, slot, info, live) or nil
 						if entry.sort and entry.sort.group == 99 then
@@ -1264,19 +1345,20 @@ function UI.refreshContainerWindow(win, relayout)
 				for slot = 1, size do
 					local info = Store.getSlotInfo(realm, charKey, win._isBank, bag, slot)
 					local code = packSlot(bag, slot)
-					local entry = { bag = bag, slot = slot, family = family, kind = kind, info = info, code = code }
+					local entry = { bag = bag, slot = slot, family = family, kind = kind, bagName = bagName, tone = tone, info = info, code = code }
 					slotLookup[code] = entry
 					slotOrderList[#slotOrderList + 1] = entry
 				end
 			else
+				local tKey = (kind == "special" and tone and tone.key) or kind
 				local sec = rawSections[#rawSections]
-				if not sec or sec.kind ~= kind then
-					sec = { kind = kind, entries = {} }
+				if not sec or sec.kind ~= kind or (kind == "special" and sec.toneKey ~= tKey) then
+					sec = { kind = kind, tone = tone, toneKey = tKey, entries = {} }
 					rawSections[#rawSections + 1] = sec
 				end
 				for slot = 1, size do
 					local info = Store.getSlotInfo(realm, charKey, win._isBank, bag, slot)
-					sec.entries[#sec.entries + 1] = { bag = bag, slot = slot, family = family, info = info }
+					sec.entries[#sec.entries + 1] = { bag = bag, slot = slot, family = family, bagName = bagName, tone = tone, info = info }
 				end
 			end
 		end
@@ -1307,34 +1389,56 @@ function UI.refreshContainerWindow(win, relayout)
 		for i = 1, #regFull do regMerged[#regMerged + 1] = regFull[i] end
 		for i = 1, #regEmpty do regMerged[#regMerged + 1] = regEmpty[i] end
 
+		-- Sort occupied slots before empty slots within each specialty/profession bag section
+		local specSections = {}
+		appendSpecialSections(specSections, specialSlots)
+		local specMergedAll = {}
+		for si = 1, #specSections do
+			local grp = specSections[si]
+			local sFull, sEmpty = {}, {}
+			for i = 1, #grp.entries do
+				if grp.entries[i].info then sFull[#sFull + 1] = grp.entries[i] else sEmpty[#sEmpty + 1] = grp.entries[i] end
+			end
+			table.sort(sFull, function(a, b)
+				if a.sort and b.sort then return P.compareSortItems(a.sort, b.sort) end
+				return a.bag == b.bag and a.slot < b.slot or a.bag < b.bag
+			end)
+			local merged = {}
+			for i = 1, #sFull do merged[#merged + 1] = sFull[i]; specMergedAll[#specMergedAll + 1] = sFull[i] end
+			for i = 1, #sEmpty do merged[#merged + 1] = sEmpty[i]; specMergedAll[#specMergedAll + 1] = sEmpty[i] end
+			grp.entries = merged
+		end
+
 		local normalMerged = {}
 		for i = 1, #normalItems do normalMerged[#normalMerged + 1] = normalItems[i] end
 		for i = 1, #normalEmpty do normalMerged[#normalMerged + 1] = normalEmpty[i] end
 
 		if #normalMerged > 0 then baseSections[#baseSections + 1] = { kind = "normal", entries = normalMerged } end
 		if #junkItems > 0 then baseSections[#baseSections + 1] = { kind = "junk", entries = junkItems } end
+		for si = 1, #specSections do baseSections[#baseSections + 1] = specSections[si] end
 		if #regMerged > 0 then baseSections[#baseSections + 1] = { kind = "reagent", entries = regMerged } end
 
 		-- Save sorted slot snapshot so subsequent manual drags stay exactly where dropped!
 		if ch and not hasHiddenBags(win) then
 			if type(ch.visualOrder) ~= "table" then ch.visualOrder = {} end
-			local nCodes, jCodes, rCodes = {}, {}, {}
+			local nCodes, jCodes, sCodes, rCodes = {}, {}, {}, {}
 			for i = 1, #normalMerged do nCodes[i] = packSlot(normalMerged[i].bag, normalMerged[i].slot) end
 			for i = 1, #junkItems do jCodes[i] = packSlot(junkItems[i].bag, junkItems[i].slot) end
+			for i = 1, #specMergedAll do sCodes[i] = packSlot(specMergedAll[i].bag, specMergedAll[i].slot) end
 			for i = 1, #regMerged do rCodes[i] = packSlot(regMerged[i].bag, regMerged[i].slot) end
-			ch.visualOrder[modeKey] = { normal = nCodes, junk = jCodes, reagent = rCodes }
+			ch.visualOrder[modeKey] = { normal = nCodes, junk = jCodes, special = sCodes, reagent = rCodes }
 		end
 		win._resortNow = false
 	elseif useVisualSort then
 		local seen = {}
-		local normalMerged, junkActive, regMerged = {}, {}, {}
-		local newNormalCodes, newJunkCodes, newRegCodes = {}, {}, {}
+		local normalMerged, junkActive, specMerged, regMerged = {}, {}, {}, {}
+		local newNormalCodes, newJunkCodes, newSpecCodes, newRegCodes = {}, {}, {}, {}
 
 		if type(savedOrder.normal) == "table" then
 			for i = 1, #savedOrder.normal do
 				local code = savedOrder.normal[i]
 				local e = slotLookup[code]
-				if e and not seen[code] then
+				if e and e.kind == "normal" and not seen[code] then
 					seen[code] = true
 					normalMerged[#normalMerged + 1] = e
 					newNormalCodes[#newNormalCodes + 1] = code
@@ -1345,7 +1449,7 @@ function UI.refreshContainerWindow(win, relayout)
 			for i = 1, #savedOrder.junk do
 				local code = savedOrder.junk[i]
 				local e = slotLookup[code]
-				if e and not seen[code] then
+				if e and e.kind == "normal" and not seen[code] then
 					seen[code] = true
 					if e.info then
 						junkActive[#junkActive + 1] = e
@@ -1358,18 +1462,29 @@ function UI.refreshContainerWindow(win, relayout)
 				end
 			end
 		end
+		if type(savedOrder.special) == "table" then
+			for i = 1, #savedOrder.special do
+				local code = savedOrder.special[i]
+				local e = slotLookup[code]
+				if e and e.kind == "special" and not seen[code] then
+					seen[code] = true
+					specMerged[#specMerged + 1] = e
+					newSpecCodes[#newSpecCodes + 1] = code
+				end
+			end
+		end
 		if type(savedOrder.reagent) == "table" then
 			for i = 1, #savedOrder.reagent do
 				local code = savedOrder.reagent[i]
 				local e = slotLookup[code]
-				if e and not seen[code] then
+				if e and e.kind == "reagent" and not seen[code] then
 					seen[code] = true
 					regMerged[#regMerged + 1] = e
 					newRegCodes[#newRegCodes + 1] = code
 				end
 			end
 		end
-		-- Append any newly equipped bag slots that weren't in the saved snapshot yet
+		-- Append any newly equipped or migrated bag slots into their proper section
 		for i = 1, #slotOrderList do
 			local e = slotOrderList[i]
 			if not seen[e.code] then
@@ -1377,6 +1492,9 @@ function UI.refreshContainerWindow(win, relayout)
 				if e.kind == "reagent" then
 					regMerged[#regMerged + 1] = e
 					newRegCodes[#newRegCodes + 1] = e.code
+				elseif e.kind == "special" then
+					specMerged[#specMerged + 1] = e
+					newSpecCodes[#newSpecCodes + 1] = e.code
 				else
 					normalMerged[#normalMerged + 1] = e
 					newNormalCodes[#newNormalCodes + 1] = e.code
@@ -1384,11 +1502,12 @@ function UI.refreshContainerWindow(win, relayout)
 			end
 		end
 		if ch and not hasHiddenBags(win) then
-			ch.visualOrder[modeKey] = { normal = newNormalCodes, junk = newJunkCodes, reagent = newRegCodes }
+			ch.visualOrder[modeKey] = { normal = newNormalCodes, junk = newJunkCodes, special = newSpecCodes, reagent = newRegCodes }
 		end
 
 		if #normalMerged > 0 then baseSections[#baseSections + 1] = { kind = "normal", entries = normalMerged } end
 		if #junkActive > 0 then baseSections[#baseSections + 1] = { kind = "junk", entries = junkActive } end
+		appendSpecialSections(baseSections, specMerged)
 		if #regMerged > 0 then baseSections[#baseSections + 1] = { kind = "reagent", entries = regMerged } end
 	else
 		baseSections = rawSections
@@ -1489,7 +1608,9 @@ function UI.refreshContainerWindow(win, relayout)
 					line = win._grid:CreateTexture(nil, "ARTWORK")
 					win._dividers[divIdx] = line
 				end
-				if sec.kind == "reagent" then
+				if sec.kind == "special" and sec.tone and sec.tone.rim then
+					line:SetColorTexture(sec.tone.rim[1] * 0.72, sec.tone.rim[2] * 0.72, sec.tone.rim[3] * 0.72, 0.62)
+				elseif sec.kind == "reagent" then
 					line:SetColorTexture(0.24, 0.56, 0.44, 0.55)
 				elseif sec.kind == "key" then
 					line:SetColorTexture(0.68, 0.54, 0.22, 0.55)
@@ -1527,7 +1648,7 @@ function UI.refreshContainerWindow(win, relayout)
 					btn:SetPoint("TOPLEFT", win._grid, "TOPLEFT", col * step, -(row * step + extraY))
 					btn:Show()
 				end
-				updateSlotButton(btn, e.info, e.family, win._query, win._focusedBag)
+				updateSlotButton(btn, e.info, e.family, win._query, win._focusedBag, e.bagName)
 				col = col + 1
 				if col >= cols then
 					col = 0
@@ -1584,7 +1705,7 @@ function UI.refreshContainerWindow(win, relayout)
 		end
 	end
 
-	if win._isBank and totalSlots == 0 then
+	if win._isBank and (normalTotal + specTotal + reagTotal) == 0 then
 		setText(win._emptyHint, L("Bu karakterle henüz banka açılmadı.\nBankacıya gidince otomatik kaydedilecek.",
 			"Bank not scanned yet for this character.\nVisit a banker once to save it."))
 		win._emptyHint:Show()
@@ -1593,10 +1714,32 @@ function UI.refreshContainerWindow(win, relayout)
 	end
 
 	win._lastGridW = gridW
+	win._spaceBreakdown = {
+		normalFree = normalFree,
+		normalTotal = normalTotal,
+		specGroups = specGroups,
+		reagFree = reagFree,
+		reagTotal = reagTotal,
+		keyUsed = keyUsed,
+		keyTotal = keyTotal,
+	}
 	local barBags = win._isBank and bags or ns.getInventoryBags(true)
 	refreshBagBar(win, barBags, realm, charKey, cols, gridW)
-	local compactFooter = gridW < 340
-	local summary = string.format(L("Boş: %d / %d", "Free: %d / %d"), freeSlots, totalSlots)
+	local extraBadges = 0
+	local freeStr = (normalFree == 0 and normalTotal > 0) and "|cffff55550|r" or tostring(normalFree)
+	local summary = string.format(L("Boş: %s / %d", "Free: %s / %d"), freeStr, normalTotal)
+	for i = 1, #specGroups do
+		local g = specGroups[i]
+		if g.free > 0 then
+			summary = summary .. "  |c" .. g.tone.hex .. "+" .. g.free .. "|r"
+			extraBadges = extraBadges + 1
+		end
+	end
+	if reagFree > 0 then
+		summary = summary .. "  |c" .. ns.BAG_TONES.reagent.hex .. "+" .. reagFree .. "|r"
+		extraBadges = extraBadges + 1
+	end
+	local compactFooter = gridW < 340 or extraBadges > 0
 	if keyTotal > 0 and not win._isBank then
 		if compactFooter then
 			summary = summary .. "  |cffd4af37K:" .. keyUsed .. "|r"
