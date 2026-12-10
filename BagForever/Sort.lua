@@ -512,3 +512,31 @@ function Sort.sellAllJunk()
 	end
 	return countSold, copperEarned
 end
+
+function Sort.repairAll()
+	if inCombat() then return false, 0 end
+	if not (CanMerchantRepair and GetRepairAllCost and RepairAllItems) then return false, 0 end
+	local okCan, canMerchant = pcall(CanMerchantRepair)
+	if not okCan or not canMerchant then return false, 0 end
+	local okCost, cost, canRepair = pcall(GetRepairAllCost)
+	if not okCost or isSecret(cost) or not canRepair or type(cost) ~= "number" or cost <= 0 then
+		return false, 0
+	end
+	local money = (GetMoney and GetMoney()) or 0
+	if money < cost then
+		if ns.Print then
+			ns.Print(string.format(L("Onarım için yeterli altın yok (gerekli: %s).", "Not enough gold to repair (needed: %s)."),
+				P.formatMoney(cost, true)))
+		end
+		return false, cost
+	end
+	local okRep = pcall(RepairAllItems)
+	if okRep then
+		if ns.Core and ns.Core.log then ns.Core.log("AutoRepair: " .. tostring(cost) .. "c") end
+		if ns.Print then
+			ns.Print(string.format(L("Ekipman onarıldı: %s", "Repaired all items: %s"), P.formatMoney(cost, true)))
+		end
+		return true, cost
+	end
+	return false, 0
+end

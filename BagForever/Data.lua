@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.2.1"
+ns.VERSION = "0.3.0"
 
 -- Game fonts (Friz Quadrata, Arial Narrow) lack ş, ğ, ı, Ş, Ğ, İ and show boxes.
 -- Every displayed string passes through ns.T; ns.realLetters = true keeps native glyphs (/bagf harf).
@@ -298,6 +298,8 @@ ns.DEFAULTS = {
 	sameFactionOnly = false,
 	showBagBar = true,
 	showKeyring = false,
+	highlightNewItems = true,
+	showBoEBadge = true,
 	visualSort = true,
 	columns = 10,
 	bankColumns = 12,
@@ -315,6 +317,7 @@ ns.DEFAULTS = {
 	lootAutoLootRestore = nil,
 	deleteCheapNotify = true,
 	autoSellJunk = false,
+	autoRepair = false,
 	bagPos = nil,
 	bankPos = nil,
 	searchPos = nil,

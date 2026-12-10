@@ -124,5 +124,24 @@ case(ns.getBagTone(1, 0x04000000, "Apprentice's Herb Pouch").key, "herb", "getBa
 case(ns.getBagTone(1, 0x04000000, "Apprentice's Mining Pack").key, "mining", "getBagTone unknown Forever bit falls back to bag name (mining)")
 case(ns.getBagTone(1, 0x04000000, "Mystery Satchel").key, "special", "getBagTone any unknown non-zero family gets default special tone")
 
+-- Smart search filters (EN & TR tags, negation, price operators, combined with text)
+local boeSword = { quality = 2, classID = 2, isBoE = true, isBound = false, isNew = true, sellPrice = 8500, count = 1 }
+local bopStaff = { quality = 3, classID = 2, isBoE = false, isBound = true, isNew = false, sellPrice = 25000, count = 1 }
+local grayJunk = { quality = 0, classID = 15, isBoE = false, isBound = false, isNew = false, sellPrice = 5, count = 3 }
+local greenPage = { quality = 1, classID = 12, isQuest = true, isBoE = false, isBound = false, isNew = false, sellPrice = 0, count = 1 }
+case(P.matchesQuery("boe", "Emerald Blade", 5001, "Weapon", boeSword), true, "matchesQuery tag 'boe' matches unbound BoE")
+case(P.matchesQuery("boe", "Spire of Hakkar", 10844, "Weapon", bopStaff), false, "matchesQuery tag 'boe' rejects BoP")
+case(P.matchesQuery("satilabilir yesil", "Emerald Blade", 5001, "Weapon", boeSword), true, "matchesQuery Turkish 'satilabilir yesil' matches green BoE")
+case(P.matchesQuery("bound rare", "Spire of Hakkar", 10844, "Weapon", bopStaff), true, "matchesQuery 'bound rare' matches blue BoP")
+case(P.matchesQuery("equip !bound", "Emerald Blade", 5001, "Weapon", boeSword), true, "matchesQuery negation 'equip !bound' matches unbound BoE weapon")
+case(P.matchesQuery("equip !bound", "Spire of Hakkar", 10844, "Weapon", bopStaff), false, "matchesQuery negation 'equip !bound' rejects bound staff")
+case(P.matchesQuery("yeni", "Emerald Blade", 5001, "Weapon", boeSword), true, "matchesQuery Turkish 'yeni' matches new item")
+case(P.matchesQuery("new", "Spire of Hakkar", 10844, "Weapon", bopStaff), false, "matchesQuery 'new' rejects non-new item")
+case(P.matchesQuery("green", "Green Hills of Stranglethorn", 2725, "Quest", greenPage), true, "matchesQuery 'green' still matches item name containing Green")
+case(P.matchesQuery("junk <50c", "Ruined Pelt", 2934, "Junk", grayJunk), true, "matchesQuery 'junk <50c' matches 15c stack")
+case(P.matchesQuery(">1g", "Spire of Hakkar", 10844, "Weapon", bopStaff), true, "matchesQuery '>1g' matches 2g 50s staff")
+case(P.matchesQuery(">1g", "Emerald Blade", 5001, "Weapon", boeSword), false, "matchesQuery '>1g' rejects 85s sword")
+case(P.matchesQuery("!cop", "Ruined Pelt", 2934, "Junk", grayJunk), false, "matchesQuery '!cop' excludes Turkish junk")
+
 print(bad == 0 and "ALL UNIT CASES PASS" or (bad .. " UNIT CASE(S) FAILED"))
 if bad > 0 then error("unit cases failed") end

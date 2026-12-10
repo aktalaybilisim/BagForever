@@ -2,7 +2,7 @@
 
 # Bag Forever
 
-Version 0.2.1 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README](README.tr.md)
+Version 0.3.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README](README.tr.md)
 
 **All your bags in one window, and every item on every character one search away.**
 
@@ -13,7 +13,8 @@ Bag Forever puts your bags in one window and your bank in another, and remembers
 ## Features
 
 ### Bags and bank
-- **One bag window:** all your bags in one grid, with quality borders, quest items marked and a search box.
+- **One bag window:** all your bags in one grid, with quality borders, quest items marked, subtle golden glow on newly acquired items, `BoE` / `BoU` badges on unbound gear, and a smart search box.
+- **Smart search filters:** search by item name, `#ID`, or tags in English & Turkish (`boe`, `bound`, `new`, `quest`, `junk`, `green`, `blue`, `epic`, `equip`, `reagent`, `>50s`, `!junk`) in bags, bank, and Search All Characters.
 - **Color-coded profession & specialty bags:** Herb, Mining, Skinning / Leatherworking (including WoW Forever's Apprentice gathering satchels), Soul, Enchanting, Engineering, Gem, Inscription, Fishing, Cooking, Quiver, Ammo, Reagent, and Keyring bags each get distinct slot tints, colored dividers, and separate free-slot badges in the footer so profession space is never mistaken for normal bag space.
 - **Bag bar:** shows each bag's free slots. Click a bag to see only its slots; drag it or Shift + right-click it to swap or take it off. The Keyring opens from the bar too.
 - **Bank anywhere:** at the banker the bank window is live; anywhere else it shows what was there on your last visit. Buy a new bank bag slot from the window. Hold Shift when you open the banker to get Blizzard's own bank window instead.
@@ -38,7 +39,7 @@ Bag Forever puts your bags in one window and your bank in another, and remembers
 
 ### Sort, junk and loot
 - **Sort:** one click sorts by item type and fills up part stacks, with gray junk at the bottom. You can still drag items where you want them. Right-click the sort button to turn the visual sort on or off.
-- **Sell junk:** sell all gray items when you open a vendor (off until you turn it on).
+- **Sell junk & auto-repair:** optionally sell all gray items and/or repair gear automatically when you open a vendor (both off until you turn them on).
 - **Del Junk:** deletes your cheapest gray item below the price limit (25c to 10s, or any value with `/bagf price`), one item per click.
 - **Smart Loot** (off until you turn it on): gray items worth less than the price limit stay in the corpse when you loot. Hold Shift to loot everything. The loot window can close by itself afterwards.
 
@@ -60,6 +61,7 @@ Bag Forever sells and deletes only gray items, never quest items, and only when 
 | `/bagf deljunk` | `copsil` | Delete the cheapest gray item below the price limit |
 | `/bagf price 1s` | `fiyat` | Set the price limit for Del Junk and Smart Loot |
 | `/bagf loot on\|off` | | Turn Smart Loot on or off |
+| `/bagf repair on\|off` | `onar` | Turn auto-repair at vendors on or off |
 | `/bagf settings` | `ayar` | Open the settings |
 | `/bagf cols 6-16` | `sutun` | Set the number of bag columns |
 | `/bagf lang tr\|en` | `dil` | Switch the interface language |
@@ -71,7 +73,7 @@ Bag Forever sells and deletes only gray items, never quest items, and only when 
 
 ## Installation
 
-1. Download `BagForever-0.2.1.zip` from the [releases](https://github.com/aktalaybilisim/BagForever/releases) (or install it from [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)).
+1. Download `BagForever-0.3.0.zip` from the [releases](https://github.com/aktalaybilisim/BagForever/releases) (or install it from [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)).
 2. Extract the `BagForever` folder into your client's `Interface\AddOns\` folder:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\BagForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\BagForever`
@@ -85,7 +87,7 @@ npm install   # first time only
 npm test
 npm run globals
 
-# Build the release zip (.release\BagForever-0.2.1.zip)
+# Build the release zip (.release\BagForever-0.3.0.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 

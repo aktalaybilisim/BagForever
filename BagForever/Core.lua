@@ -17,6 +17,8 @@ local itemInfoPending = false
 local disabledParent
 local tinyParent
 local overridesInstalled = false
+local bankMoved = false
+local bankOrigOnHide = nil
 
 local function now() return GetTime() end
 
@@ -177,10 +179,9 @@ local function flushPendingBags(seq)
 	wipe(pendingBags)
 	if #copy == 0 then return end
 
+	Store.scanBagsBatch(copy)
 	for i = 1, #copy do
-		local bag = copy[i]
-		Store.scanBag(bag)
-		if ns.isBankBag(bag) then
+		if ns.isBankBag(copy[i]) then
 			touchedBank = true
 		else
 			touchedInv = true
@@ -357,9 +358,9 @@ local function installOverrides()
 			if not (panel and panel.GetName and panel:GetName() == "BankFrame") then return end
 			if InCombatLockdown and InCombatLockdown() then return end
 			if db.replaceBank and not bankBypassNow() then
-				if not panel.__bfMoved then
-					panel.__bfMoved = true
-					panel.__bfOrigOnHide = panel:GetScript("OnHide")
+				if not bankMoved then
+					bankMoved = true
+					bankOrigOnHide = panel:GetScript("OnHide")
 				end
 				panel:SetScript("OnHide", nil)
 				panel:SetParent(tinyParent)
@@ -370,11 +371,11 @@ local function installOverrides()
 						end
 					end)
 				end
-			elseif panel.__bfMoved then
+			elseif bankMoved then
 				-- Shift at the banker: put Blizzard's bank back on screen with its own OnHide.
-				panel.__bfMoved = nil
-				panel:SetScript("OnHide", panel.__bfOrigOnHide)
-				panel.__bfOrigOnHide = nil
+				bankMoved = nil
+				panel:SetScript("OnHide", bankOrigOnHide)
+				bankOrigOnHide = nil
 				panel:SetParent(UIParent)
 			end
 		end)
@@ -516,6 +517,16 @@ local function onSlash(raw)
 		Print(L("Akıllı Loot (eşik altı çöp alma): ", "Smart Loot (skip cheap junk): ")
 			.. (db.lootFilterEnabled and L("Açık", "On") or L("Kapalı", "Off"))
 			.. " (" .. P.formatMoney(db.lootMinPrice or 50, true) .. ")")
+	elseif cmd == "repair" or cmd == "onar" then
+		if rest == "on" or rest == "ac" then
+			db.autoRepair = true
+		elseif rest == "off" or rest == "kapat" then
+			db.autoRepair = false
+		else
+			db.autoRepair = not db.autoRepair
+		end
+		Print(L("Satıcıda otomatik onarım: ", "Auto-repair at vendor: ")
+			.. (db.autoRepair and L("Açık", "On") or L("Kapalı", "Off")))
 	elseif cmd == "options" or cmd == "config" or cmd == "ayar" or cmd == "settings" then
 		if ns.UI and ns.UI.toggleSettings then ns.UI.toggleSettings() end
 	elseif cmd == "lang" or cmd == "dil" then
@@ -707,6 +718,7 @@ on("PLAYER_LOGIN", function()
 		if ns.UI and ns.UI.viewCurrent then ns.UI.viewCurrent() end
 		if db.replaceBags and db.autoOpenAtVendor and ns.UI and ns.UI.showBags then ns.UI.showBags() end
 		if db.autoSellJunk and ns.Sort and ns.Sort.sellAllJunk then ns.Sort.sellAllJunk() end
+		if db.autoRepair and ns.Sort and ns.Sort.repairAll then ns.Sort.repairAll() end
 	end)
 	on("MERCHANT_CLOSED", function()
 		if db.replaceBags and db.autoOpenAtVendor and ns.UI and ns.UI.hideBags then ns.UI.hideBags() end
@@ -734,6 +746,7 @@ on("PLAYER_LOGIN", function()
 	local warnedMail = false
 	on("PLAYER_ENTERING_WORLD", function()
 		Store.scanInventoryBags()
+		Store.enableNewItemTracking()
 		Store.scanMoney()
 		syncBlizzardBagParents()
 		if ns.UI and ns.UI.init then ns.UI.init(db) end

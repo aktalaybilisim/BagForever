@@ -113,8 +113,96 @@ function Parser.tokenizeQuery(query)
 	return tokens
 end
 
--- Returns true if every token in `query` matches item name, itemID, or optional extra metadata.
-function Parser.matchesQuery(query, itemName, itemID, extraText)
+-- Smart filter predicates for bag/bank/cross-character search (English & folded Turkish tags).
+local SEARCH_TAGS = {
+	boe          = function(m) return (m.isBoE or m.isBoU) and true or false end,
+	boequip      = function(m) return (m.isBoE or m.isBoU) and true or false end,
+	satilabilir  = function(m) return (m.isBoE or m.isBoU) and true or false end,
+	bou          = function(m) return m.isBoU and true or false end,
+	bop          = function(m) return m.isBound and true or false end,
+	soulbound    = function(m) return m.isBound and true or false end,
+	bound        = function(m) return m.isBound and true or false end,
+	bagli        = function(m) return m.isBound and true or false end,
+	new          = function(m) return m.isNew and true or false end,
+	yeni         = function(m) return m.isNew and true or false end,
+	quest        = function(m) return (m.isQuest or m.classID == 12) and true or false end,
+	gorev        = function(m) return (m.isQuest or m.classID == 12) and true or false end,
+	poor         = function(m) return m.quality == 0 end,
+	junk         = function(m) return m.quality == 0 end,
+	gray         = function(m) return m.quality == 0 end,
+	grey         = function(m) return m.quality == 0 end,
+	cop          = function(m) return m.quality == 0 end,
+	gri          = function(m) return m.quality == 0 end,
+	common       = function(m) return m.quality == 1 end,
+	white        = function(m) return m.quality == 1 end,
+	beyaz        = function(m) return m.quality == 1 end,
+	uncommon     = function(m) return m.quality == 2 end,
+	green        = function(m) return m.quality == 2 end,
+	yesil        = function(m) return m.quality == 2 end,
+	rare         = function(m) return m.quality == 3 end,
+	blue         = function(m) return m.quality == 3 end,
+	mavi         = function(m) return m.quality == 3 end,
+	epic         = function(m) return m.quality == 4 end,
+	purple       = function(m) return m.quality == 4 end,
+	mor          = function(m) return m.quality == 4 end,
+	legendary    = function(m) return m.quality == 5 end,
+	orange       = function(m) return m.quality == 5 end,
+	turuncu      = function(m) return m.quality == 5 end,
+	equip        = function(m) return m.classID == 2 or m.classID == 4 end,
+	gear         = function(m) return m.classID == 2 or m.classID == 4 end,
+	ekipman      = function(m) return m.classID == 2 or m.classID == 4 end,
+	weapon       = function(m) return m.classID == 2 end,
+	silah        = function(m) return m.classID == 2 end,
+	armor        = function(m) return m.classID == 4 end,
+	zirh         = function(m) return m.classID == 4 end,
+	consumable   = function(m) return m.classID == 0 end,
+	consumables  = function(m) return m.classID == 0 end,
+	tuketilebilir = function(m) return m.classID == 0 end,
+	iksir        = function(m) return m.classID == 0 end,
+	reagent      = function(m) return m.classID == 5 or m.classID == 7 end,
+	tradegoods   = function(m) return m.classID == 5 or m.classID == 7 end,
+	malzeme      = function(m) return m.classID == 5 or m.classID == 7 end,
+	meslek       = function(m) return m.classID == 5 or m.classID == 7 end,
+	recipe       = function(m) return m.classID == 9 end,
+	tarif        = function(m) return m.classID == 9 end,
+	bag          = function(m) return m.classID == 1 or m.classID == 11 end,
+	container    = function(m) return m.classID == 1 or m.classID == 11 end,
+	canta        = function(m) return m.classID == 1 or m.classID == 11 end,
+	usable       = function(m) return m.isUsable == true end,
+	kullanilabilir = function(m) return m.isUsable == true end,
+}
+
+local function matchSingleToken(tok, haystack, idStr, meta)
+	local exactId = tok:match("^#(%d+)$")
+	if exactId then
+		return idStr == exactId
+	end
+	if type(meta) == "table" then
+		local op, rhs = tok:match("^([<>]=?)(.+)$")
+		if op and rhs then
+			local limit = Parser.parseMoneyInput(rhs)
+			if limit ~= nil then
+				if type(meta.sellPrice) ~= "number" then return false end
+				local val = meta.sellPrice * math.max(1, tonumber(meta.count) or 1)
+				if op == ">"  then return val > limit end
+				if op == ">=" then return val >= limit end
+				if op == "<"  then return val < limit end
+				if op == "<=" then return val <= limit end
+			end
+		end
+		local pred = SEARCH_TAGS[tok]
+		if pred and pred(meta) then
+			return true
+		end
+	end
+	local foundName = haystack ~= "" and haystack:find(tok, 1, true) ~= nil
+	local foundId = idStr ~= "" and idStr == tok
+	return foundName or foundId
+end
+
+-- Returns true if every token in `query` matches item name, itemID, extra text, or smart filter tags
+-- (e.g. "boe", "bound", "new", "quest", "junk", "green", "blue", "epic", "equip", "reagent", ">50s", "!junk").
+function Parser.matchesQuery(query, itemName, itemID, extraText, meta)
 	local tokens = Parser.tokenizeQuery(query)
 	if #tokens == 0 then return true end
 
@@ -126,14 +214,14 @@ function Parser.matchesQuery(query, itemName, itemID, extraText)
 
 	for i = 1, #tokens do
 		local tok = tokens[i]
-		local exactId = tok:match("^#(%d+)$")
-		if exactId then
-			if idStr ~= exactId then return false end
-		else
-			local foundName = haystack ~= "" and haystack:find(tok, 1, true) ~= nil
-			local foundId = idStr ~= "" and idStr == tok
-			if not foundName and not foundId then return false end
+		local neg = false
+		if tok:sub(1, 1) == "!" and #tok > 1 then
+			neg = true
+			tok = tok:sub(2)
 		end
+		local hit = matchSingleToken(tok, haystack, idStr, meta)
+		if neg then hit = not hit end
+		if not hit then return false end
 	end
 	return true
 end

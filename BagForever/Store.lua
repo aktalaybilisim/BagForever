@@ -11,6 +11,9 @@ local currentCharKey
 local currentChar
 local pendingMail
 local countsCache = {} -- "realm\0charKey" -> { bags = {}, bank = {}, equip = {}, mail = {} }
+local newItemTrackingReady = false
+local newSlots = {} -- "bag:slot" -> itemID (live newly acquired inventory slots)
+local bagSnap = {}  -- bag -> { [slot] = { id = itemID, count = count } }
 
 Store.atBank = false
 Store.atMail = false
@@ -127,18 +130,42 @@ function Store.getLiveContainerItem(bag, slot)
 	if C_Container and C_Container.GetContainerItemInfo then
 		local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
 		if ok and type(info) == "table" and not isSecret(info.itemID) then
-			return info.itemID, info.stackCount or 1, info.hyperlink, info.iconFileID, info.quality, info.isLocked, info.isReadable
+			local isBound = (not isSecret(info.isBound) and type(info.isBound) == "boolean") and info.isBound or nil
+			return info.itemID, info.stackCount or 1, info.hyperlink, info.iconFileID, info.quality, info.isLocked, info.isReadable, isBound
 		end
 		return nil
 	end
 	if GetContainerItemInfo then
-		local ok, icon, count, locked, quality, readable, _, link, _, _, itemID = pcall(GetContainerItemInfo, bag, slot)
+		local ok, icon, count, locked, quality, readable, _, link, _, _, itemID, _, isBound = pcall(GetContainerItemInfo, bag, slot)
 		if ok and (link or itemID) and not isSecret(link) then
 			if not itemID and link then itemID = P.parseItemLink(link) end
-			return itemID, count or 1, link, icon, quality, locked, readable
+			local boundFlag = (not isSecret(isBound) and type(isBound) == "boolean") and isBound or nil
+			return itemID, count or 1, link, icon, quality, locked, readable, boundFlag
 		end
 	end
 	return nil
+end
+
+function Store.isSlotBound(bag, slot, liveBound)
+	if type(liveBound) == "boolean" then return liveBound end
+	if C_Item and C_Item.IsBound and ItemLocation and ItemLocation.CreateFromBagAndSlot then
+		local okLoc, loc = pcall(ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
+		if okLoc and loc then
+			local okB, b = pcall(C_Item.IsBound, loc)
+			if okB and not isSecret(b) and type(b) == "boolean" then return b end
+		end
+	end
+	return nil
+end
+
+function Store.getSlotBindInfo(bag, slot, bindType, liveBound, isLive)
+	local isBound = isLive and Store.isSlotBound(bag, slot, liveBound) or nil
+	if isBound == nil then
+		isBound = (bindType == 1)
+	end
+	local isBoE = (bindType == 2) and (not isBound)
+	local isBoU = (bindType == 3) and (not isBound)
+	return isBound, isBoE, isBoU
 end
 
 function Store.getLiveItemCount(itemID, includeBank)
@@ -208,7 +235,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Shared Item Catalog (enables instant offline search by name even on cold client cache)
 
-function Store.rememberItem(itemID, link, icon, quality, name, itemType, subType, classID)
+function Store.rememberItem(itemID, link, icon, quality, name, itemType, subType, classID, sellPrice, bindType)
 	if not db or not itemID then return end
 	itemID = tonumber(itemID)
 	if not itemID or itemID <= 0 then return end
@@ -227,9 +254,11 @@ function Store.rememberItem(itemID, link, icon, quality, name, itemType, subType
 
 	local needMeta = (not name or not icon or quality == nil
 		or (not itemType and not rec.type)
-		or (classID == nil and rec.classID == nil))
+		or (classID == nil and rec.classID == nil)
+		or (sellPrice == nil and rec.sellPrice == nil)
+		or (bindType == nil and rec.bindType == nil))
 	if needMeta and GetItemInfo then
-		local ok, gName, gLink, gQual, _, _, gType, gSub, _, _, gIcon, _, gClassID = pcall(GetItemInfo, link or itemID)
+		local ok, gName, gLink, gQual, _, _, gType, gSub, _, _, gIcon, gPrice, gClassID, _, gBindType = pcall(GetItemInfo, link or itemID)
 		if ok and gName and not isSecret(gName) then
 			name = name or gName
 			link = link or gLink
@@ -238,6 +267,8 @@ function Store.rememberItem(itemID, link, icon, quality, name, itemType, subType
 			itemType = itemType or gType
 			subType = subType or gSub
 			if classID == nil then classID = tonumber(gClassID) end
+			if sellPrice == nil and gPrice ~= nil then sellPrice = tonumber(gPrice) end
+			if bindType == nil and gBindType ~= nil then bindType = tonumber(gBindType) end
 		end
 	end
 
@@ -255,6 +286,8 @@ function Store.rememberItem(itemID, link, icon, quality, name, itemType, subType
 	if itemType and itemType ~= "" then rec.type = itemType end
 	if subType and subType ~= "" then rec.subType = subType end
 	if classID ~= nil then rec.classID = classID end
+	if sellPrice ~= nil then rec.sellPrice = sellPrice end
+	if bindType ~= nil then rec.bindType = bindType end
 	if type(link) == "string" and link:find("|Hitem:", 1, true) then
 		rec.link = link
 	end
@@ -270,9 +303,11 @@ function Store.getItemMeta(itemID, itemString)
 	local itemType = rec and rec.type
 	local subType = rec and rec.subType
 	local classID = rec and rec.classID
+	local sellPrice = rec and rec.sellPrice
+	local bindType = rec and rec.bindType
 
-	if (not name or not icon or quality == nil or not itemType or classID == nil) and itemID and GetItemInfo then
-		local ok, gName, gLink, gQual, _, _, gType, gSub, _, _, gIcon, _, gClassID = pcall(GetItemInfo, itemString or itemID)
+	if (not name or not icon or quality == nil or not itemType or classID == nil or sellPrice == nil or bindType == nil) and itemID and GetItemInfo then
+		local ok, gName, gLink, gQual, _, _, gType, gSub, _, _, gIcon, gPrice, gClassID, _, gBindType = pcall(GetItemInfo, itemString or itemID)
 		if ok and gName and not isSecret(gName) then
 			name = name or gName
 			quality = quality ~= nil and quality or gQual
@@ -281,7 +316,9 @@ function Store.getItemMeta(itemID, itemString)
 			itemType = itemType or gType
 			subType = subType or gSub
 			if classID == nil then classID = tonumber(gClassID) end
-			Store.rememberItem(itemID, link, icon, quality, name, itemType, subType, classID)
+			if sellPrice == nil and gPrice ~= nil then sellPrice = tonumber(gPrice) end
+			if bindType == nil and gBindType ~= nil then bindType = tonumber(gBindType) end
+			Store.rememberItem(itemID, link, icon, quality, name, itemType, subType, classID, sellPrice, bindType)
 		end
 	end
 	if not icon and itemID then
@@ -301,6 +338,8 @@ function Store.getItemMeta(itemID, itemString)
 		type = itemType or "",
 		subType = subType or "",
 		classID = classID,
+		sellPrice = sellPrice,
+		bindType = bindType,
 	}
 end
 
@@ -312,6 +351,9 @@ function Store.init(savedDb)
 	if type(db.realms) ~= "table" then db.realms = {} end
 	if type(db.items) ~= "table" then db.items = {} end
 	wipe(countsCache)
+	wipe(newSlots)
+	wipe(bagSnap)
+	newItemTrackingReady = false
 
 	currentCharKey, currentRealm = Store.detectIdentity()
 	if type(db.realms[currentRealm]) ~= "table" then db.realms[currentRealm] = {} end
@@ -376,10 +418,58 @@ function Store.scanLevel(level)
 	if level and level > 0 then currentChar.level = level end
 end
 
-local function scanBagInto(containerMap, bag)
+local function slotKey(bag, slot)
+	return tostring(bag) .. ":" .. tostring(slot)
+end
+
+local function isNewTrackableBag(bag)
+	return type(bag) == "number" and (not ns.isBankBag(bag)) and (bag ~= ns.KEYRING_BAG)
+end
+
+local function sumSnapTotals()
+	local totals = {}
+	for _, slots in pairs(bagSnap) do
+		for _, rec in pairs(slots) do
+			totals[rec.id] = (totals[rec.id] or 0) + (rec.count or 1)
+		end
+	end
+	return totals
+end
+
+function Store.enableNewItemTracking()
+	newItemTrackingReady = true
+end
+
+function Store.isNewSlot(bag, slot)
+	return newSlots[slotKey(bag, slot)] ~= nil
+end
+
+function Store.clearNewSlot(bag, slot)
+	newSlots[slotKey(bag, slot)] = nil
+	if C_NewItems and C_NewItems.RemoveNewItem then
+		pcall(C_NewItems.RemoveNewItem, bag, slot)
+	end
+end
+
+function Store.clearAllNewItems()
+	wipe(newSlots)
+	if C_NewItems and C_NewItems.ClearAll then
+		pcall(C_NewItems.ClearAll)
+	end
+end
+
+local function scanBagInto(containerMap, bag, trackChanges, changedSlots)
 	local size = Store.getBagNumSlots(bag)
+	local trackInv = isNewTrackableBag(bag)
+	local prevSnap = trackInv and bagSnap[bag] or nil
 	if size <= 0 then
 		containerMap[bag] = nil
+		if trackInv then
+			if prevSnap then
+				for s in pairs(prevSnap) do newSlots[slotKey(bag, s)] = nil end
+			end
+			bagSnap[bag] = nil
+		end
 		return
 	end
 
@@ -396,15 +486,40 @@ local function scanBagInto(containerMap, bag)
 	end
 
 	local items = {}
+	local nextSnap = trackInv and {} or nil
 	for slot = 1, size do
 		local itemID, count, link, icon, quality = Store.getLiveContainerItem(bag, slot)
 		if itemID then
-			local encoded = P.encodeSlot(link or itemID, count)
+			local qty = tonumber(count) or 1
+			local encoded = P.encodeSlot(link or itemID, qty)
 			if encoded then
 				items[slot] = encoded
 				Store.rememberItem(itemID, link, icon, quality)
 			end
+			if nextSnap then
+				nextSnap[slot] = { id = itemID, count = qty }
+				local sk = slotKey(bag, slot)
+				if newSlots[sk] and newSlots[sk] ~= itemID then
+					newSlots[sk] = nil
+				end
+				if trackChanges and changedSlots then
+					local prev = prevSnap and prevSnap[slot]
+					if (not prev) or prev.id ~= itemID or qty > (prev.count or 0) then
+						changedSlots[#changedSlots + 1] = { bag = bag, slot = slot, id = itemID }
+					end
+				end
+			end
+		elseif trackInv then
+			newSlots[slotKey(bag, slot)] = nil
 		end
+	end
+	if trackInv then
+		if prevSnap then
+			for s in pairs(prevSnap) do
+				if s > size then newSlots[slotKey(bag, s)] = nil end
+			end
+		end
+		bagSnap[bag] = nextSnap
 	end
 
 	containerMap[bag] = {
@@ -415,27 +530,50 @@ local function scanBagInto(containerMap, bag)
 	}
 end
 
-function Store.scanBag(bag)
-	if not currentChar then return end
-	if ns.isBankBag(bag) then
-		if not Store.atBank then return end
-		scanBagInto(currentChar.bank, bag)
-	else
-		if bag == ns.KEYRING_BAG and HasKey and not HasKey() then
+-- Scan a batch of dirty bags together so dragging/swapping/merging items across bags in one tick
+-- never falsely flags moved items as "new" — only items whose total inventory count actually grew.
+function Store.scanBagsBatch(bagList)
+	if not currentChar or type(bagList) ~= "table" or #bagList == 0 then return end
+	local track = newItemTrackingReady and (not db or db.highlightNewItems ~= false)
+	local prevTotals = track and sumSnapTotals() or nil
+	local candidates = track and {} or nil
+
+	for i = 1, #bagList do
+		local bag = bagList[i]
+		if ns.isBankBag(bag) then
+			if Store.atBank then
+				scanBagInto(currentChar.bank, bag, false, nil)
+			end
+		elseif bag == ns.KEYRING_BAG and HasKey and not HasKey() then
 			currentChar.bags[bag] = nil
 		else
-			scanBagInto(currentChar.bags, bag)
+			scanBagInto(currentChar.bags, bag, track, candidates)
 		end
 	end
+
+	if track and candidates and #candidates > 0 then
+		local afterTotals = sumSnapTotals()
+		for i = 1, #candidates do
+			local c = candidates[i]
+			if (afterTotals[c.id] or 0) > (prevTotals[c.id] or 0) then
+				newSlots[slotKey(c.bag, c.slot)] = c.id
+			end
+		end
+	end
+
 	currentChar.updated = time and time() or currentChar.updated
 	invalidateCounts(currentRealm, currentCharKey)
+end
+
+function Store.scanBag(bag)
+	Store.scanBagsBatch({ bag })
 end
 
 function Store.scanInventoryBags()
 	if not currentChar then return end
 	local bags = ns.getInventoryBags(true)
 	for i = 1, #bags do
-		scanBagInto(currentChar.bags, bags[i])
+		scanBagInto(currentChar.bags, bags[i], false, nil)
 	end
 	if HasKey and not HasKey() then
 		currentChar.bags[ns.KEYRING_BAG] = nil
@@ -860,7 +998,17 @@ function Store.searchAllCharacters(query, opts)
 				local bucket = byItem[id]
 				if not bucket then
 					local meta = Store.getItemMeta(id)
-					if P.matchesQuery(query, meta.name, id, (meta.type or "") .. " " .. (meta.subType or "")) then
+					local searchMeta = {
+						quality = meta.quality,
+						classID = meta.classID,
+						isQuest = (meta.classID == 12 or meta.type == "Quest"),
+						isBoE = (meta.bindType == 2),
+						isBoU = (meta.bindType == 3),
+						isBound = (meta.bindType == 1),
+						sellPrice = meta.sellPrice,
+						count = sum,
+					}
+					if P.matchesQuery(query, meta.name, id, (meta.type or "") .. " " .. (meta.subType or ""), searchMeta) then
 						bucket = {
 							itemID = id,
 							name = meta.name,
@@ -1143,9 +1291,10 @@ end
 function Store.getSlotInfo(realm, charKey, isBank, bag, slot)
 	local live = Store.isCurrentChar(realm, charKey) and (not isBank or Store.atBank)
 	if live then
-		local itemID, count, link, icon, quality, locked, readable = Store.getLiveContainerItem(bag, slot)
+		local itemID, count, link, icon, quality, locked, readable, liveBound = Store.getLiveContainerItem(bag, slot)
 		if not itemID then return nil end
 		local meta = Store.getItemMeta(itemID, link)
+		local isBound, isBoE, isBoU = Store.getSlotBindInfo(bag, slot, meta.bindType, liveBound, true)
 		local info = {
 			itemID = itemID,
 			count = count or 1,
@@ -1156,6 +1305,12 @@ function Store.getSlotInfo(realm, charKey, isBank, bag, slot)
 			type = meta.type,
 			subType = meta.subType,
 			classID = meta.classID,
+			sellPrice = meta.sellPrice,
+			bindType = meta.bindType,
+			isBound = isBound,
+			isBoE = isBoE,
+			isBoU = isBoU,
+			isNew = (not isBank) and Store.isNewSlot(bag, slot) or false,
 			isLocked = locked and true or false,
 			isReadable = readable and true or false,
 			cached = false,
@@ -1172,6 +1327,7 @@ function Store.getSlotInfo(realm, charKey, isBank, bag, slot)
 	local itemID, count, itemStr = P.decodeSlot(encoded)
 	if not itemID then return nil end
 	local meta = Store.getItemMeta(itemID, itemStr)
+	local isBound, isBoE, isBoU = Store.getSlotBindInfo(bag, slot, meta.bindType, nil, false)
 	local info = {
 		itemID = itemID,
 		count = count,
@@ -1182,6 +1338,12 @@ function Store.getSlotInfo(realm, charKey, isBank, bag, slot)
 		type = meta.type,
 		subType = meta.subType,
 		classID = meta.classID,
+		sellPrice = meta.sellPrice,
+		bindType = meta.bindType,
+		isBound = isBound,
+		isBoE = isBoE,
+		isBoU = isBoU,
+		isNew = false,
 		isLocked = false,
 		isReadable = false,
 		cached = true,

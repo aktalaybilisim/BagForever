@@ -200,7 +200,7 @@ local function createIconButton(parent, size, texturePath, onClick, tipTitle, ti
 end
 
 local searchCounter = 0
-local function createSearchBox(parent, width, placeholder, onChanged)
+local function createSearchBox(parent, width, placeholder, onChanged, tipText)
 	searchCounter = searchCounter + 1
 	local name = "BagForeverSearchBox" .. searchCounter
 	local ok, box = pcall(CreateFrame, "EditBox", name, parent, "SearchBoxTemplate")
@@ -217,14 +217,45 @@ local function createSearchBox(parent, width, placeholder, onChanged)
 	end
 	box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 	box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	local function handleChange(self)
+		if self._fixingText then return end
+		local raw = self:GetText() or ""
+		local safe = ns.T(raw)
+		if safe ~= raw then
+			local cur = self.GetCursorPosition and self:GetCursorPosition() or #raw
+			local fixedPrefix = ns.T(raw:sub(1, cur))
+			self._fixingText = true
+			self:SetText(safe)
+			if self.SetCursorPosition then self:SetCursorPosition(#fixedPrefix) end
+			self._fixingText = false
+			raw = safe
+		end
+		if onChanged then onChanged(raw) end
+	end
 	if box.HookScript then
-		box:HookScript("OnTextChanged", function(self)
-			if onChanged then onChanged(self:GetText() or "") end
-		end)
+		box:HookScript("OnTextChanged", handleChange)
 	else
-		box:SetScript("OnTextChanged", function(self)
-			if onChanged then onChanged(self:GetText() or "") end
-		end)
+		box:SetScript("OnTextChanged", handleChange)
+	end
+	if tipText then
+		local onEnter = function(self)
+			if GameTooltip then
+				GameTooltip:SetOwner(self, "ANCHOR_TOP")
+				GameTooltip:AddLine(ns.T(L("Akıllı Arama Etiketleri", "Smart Search Filters")), 1, 0.82, 0)
+				GameTooltip:AddLine(ns.T(tipText), 1, 1, 1, true)
+				GameTooltip:Show()
+			end
+		end
+		local onLeave = function()
+			if GameTooltip then GameTooltip:Hide() end
+		end
+		if box.HookScript then
+			box:HookScript("OnEnter", onEnter)
+			box:HookScript("OnLeave", onLeave)
+		else
+			box:SetScript("OnEnter", onEnter)
+			box:SetScript("OnLeave", onLeave)
+		end
 	end
 	return box
 end
@@ -353,6 +384,36 @@ local function createSlotButton(proxy, bag, slot)
 	qBang:Hide()
 	btn._questBang = qBang
 
+	-- Subtle warm golden border glow + corner star for newly acquired items (kept on ARTWORK below OVERLAY dimmers).
+	local newGlow = btn:CreateTexture(nil, "ARTWORK", nil, 2)
+	newGlow:SetPoint("TOPLEFT", -2, 2)
+	newGlow:SetPoint("BOTTOMRIGHT", 2, -2)
+	newGlow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+	if newGlow.SetTexCoord then newGlow:SetTexCoord(0.18, 0.82, 0.18, 0.82) end
+	newGlow:SetBlendMode("ADD")
+	newGlow:SetVertexColor(1.0, 0.90, 0.42, 0.78)
+	newGlow:Hide()
+	btn._newGlow = newGlow
+
+	local newSpark = btn:CreateTexture(nil, "ARTWORK", nil, 3)
+	newSpark:SetSize(13, 13)
+	newSpark:SetPoint("TOPRIGHT", 2, 2)
+	newSpark:SetTexture("Interface\\Cooldown\\star4")
+	newSpark:SetBlendMode("ADD")
+	newSpark:SetVertexColor(1.0, 0.92, 0.52, 0.95)
+	newSpark:Hide()
+	btn._newSpark = newSpark
+
+	-- Crisp corner BoE / BoU tag on ARTWORK (dims cleanly under Blizzard's OVERLAY target dimmers).
+	local bindTag = btn:CreateFontString(nil, "ARTWORK", "NumberFontNormalSmall")
+	bindTag:SetPoint("BOTTOMLEFT", 2, 2)
+	if bindTag.GetFont and bindTag.SetFont then
+		local fPath = bindTag:GetFont()
+		if fPath then pcall(bindTag.SetFont, bindTag, fPath, 9, "OUTLINE") end
+	end
+	bindTag:Hide()
+	btn._bindTag = bindTag
+
 	-- Resolve native icon, count, and cooldown widgets
 	local icon = btn.icon or _G[name .. "IconTexture"]
 	if not icon then
@@ -393,6 +454,10 @@ local function createSlotButton(proxy, bag, slot)
 		btn:HookScript("OnEnter", function(self)
 			if self._cached then
 				attachDummy(self)
+			elseif Store.isNewSlot and Store.isNewSlot(self._bag, self._slot) then
+				Store.clearNewSlot(self._bag, self._slot)
+				if self._newGlow then self._newGlow:Hide() end
+				if self._newSpark then self._newSpark:Hide() end
 			end
 		end)
 	end
@@ -427,7 +492,7 @@ local function updateSlotButton(btn, info, family, query, focusedBag, bagName)
 			btn._count:SetText(info.count and info.count > 1 and tostring(info.count) or "")
 		end
 
-		local matched = P.matchesQuery(query, info.name, info.itemID, (info.type or "") .. " " .. (info.subType or ""))
+		local matched = P.matchesQuery(query, info.name, info.itemID, (info.type or "") .. " " .. (info.subType or ""), info)
 		btn:SetAlpha(matched and 1.0 or 0.25)
 		if SetItemButtonDesaturated then
 			pcall(SetItemButtonDesaturated, btn, (not matched) or info.isLocked)
@@ -461,6 +526,24 @@ local function updateSlotButton(btn, info, family, query, focusedBag, bagName)
 		if btn._questMist then btn._questMist:SetShown(isQuest and matched) end
 		if btn._questGlow then btn._questGlow:SetShown(isQuest and matched) end
 		if btn._questBang then btn._questBang:SetShown(isStarter and matched) end
+		local showNew = matched and (not btn._cached) and (db and db.highlightNewItems ~= false) and info.isNew and true or false
+		if btn._newGlow then btn._newGlow:SetShown(showNew) end
+		if btn._newSpark then btn._newSpark:SetShown(showNew) end
+		if btn._bindTag then
+			local showBind = matched and (db and db.showBoEBadge ~= false) and ((info.quality or 1) >= 2) and (info.isBoE or info.isBoU)
+			if showBind then
+				if info.isBoE then
+					btn._bindTag:SetText("BoE")
+					if btn._bindTag.SetTextColor then btn._bindTag:SetTextColor(0.36, 1.0, 0.54) end
+				else
+					btn._bindTag:SetText("BoU")
+					if btn._bindTag.SetTextColor then btn._bindTag:SetTextColor(0.55, 0.88, 1.0) end
+				end
+				btn._bindTag:Show()
+			else
+				btn._bindTag:Hide()
+			end
+		end
 		if btn.JunkIcon then
 			btn.JunkIcon:SetShown(matched and (info.quality == 0) and not isQuest)
 		end
@@ -480,6 +563,9 @@ local function updateSlotButton(btn, info, family, query, focusedBag, bagName)
 		if btn._questMist then btn._questMist:Hide() end
 		if btn._questGlow then btn._questGlow:Hide() end
 		if btn._questBang then btn._questBang:Hide() end
+		if btn._newGlow then btn._newGlow:Hide() end
+		if btn._newSpark then btn._newSpark:Hide() end
+		if btn._bindTag then btn._bindTag:Hide() end
 		if btn.JunkIcon then btn.JunkIcon:Hide() end
 
 		if tone then
@@ -739,7 +825,8 @@ local function createContainerWindow(name, isBank, saveKey)
 	local searchBox = createSearchBox(toolbar, 110, L("Ara...", "Search..."), function(txt)
 		win._query = txt
 		UI.refreshContainerWindow(win, false)
-	end)
+	end, L("Etiketler: boe, bagli, yeni, gorev, cop, yesil, mavi, mor, ekipman, malzeme, >50s\nHariç tutmak için başına ! koy (ör: ekipman !bagli)",
+		"Tags: boe, bound, new, quest, junk, green, blue, epic, equip, reagent, >50s\nPrefix with ! to exclude (e.g. equip !bound)"))
 	searchBox:SetPoint("LEFT", 4, 0)
 	searchBox:SetPoint("RIGHT", sortBtn, "LEFT", -6, 0)
 
@@ -897,6 +984,9 @@ local function createContainerWindow(name, isBank, saveKey)
 	win:SetScript("OnHide", function()
 		hideCharMenu()
 		if dummyBtn and dummyBtn:IsShown() then dummyBtn:Hide() end
+		if not isBank and Store.clearAllNewItems then
+			Store.clearAllNewItems()
+		end
 		if isBank and Store.atBank then
 			-- Forever's tabbed bank closes through C_Bank; the global is the Vanilla bank's.
 			local closeBank = (C_Bank and C_Bank.CloseBankFrame) or CloseBankFrame
@@ -1821,10 +1911,11 @@ local function buildSearchWindow()
 	searchWin._rows = {}
 	setWindowTitle(searchWin, "Bag Forever - " .. L("Tüm Karakterlerde Ara", "Search All Characters"))
 
-	local box = createSearchBox(searchWin, 420, L("Eşya adı veya ID yazın... (ör: Silk Cloth)", "Type item name or ID... (e.g. Silk Cloth)"), function()
+	local box = createSearchBox(searchWin, 420, L("Eşya adı, #ID veya etiket... (ör: boe, Silk)", "Item name, #ID, or tag... (e.g. boe, Silk)"), function()
 		searchWin._offset = 0
 		refreshSearchResults()
-	end)
+	end, L("Eşya adı, #ID veya etiket: boe, bagli, gorev, cop, yesil, mavi, mor, ekipman, malzeme, >1g",
+		"Name, #ID, or tag: boe, bound, quest, junk, green, blue, epic, equip, reagent, >1g"))
 	box:SetPoint("TOPLEFT", 66, -32)
 	box:SetPoint("TOPRIGHT", -14, -32)
 	searchWin._box = box
@@ -2245,7 +2336,7 @@ local function refreshSettingsChars()
 			row._fs, row._del = fs, del
 			settingsWin._charRows[i] = row
 		end
-		row:SetPoint("TOPLEFT", 10, -344 - (i - 1) * 22)
+		row:SetPoint("TOPLEFT", 10, -408 - (i - 1) * 22)
 		setText(row._fs, ns.colorizeClass(c.name, c.class) .. " |cff888888(" .. c.realm .. ")|r")
 		row._del:SetShown(not c.isCurrent)
 		row._del:SetScript("OnClick", function()
@@ -2258,7 +2349,7 @@ local function refreshSettingsChars()
 end
 
 local function buildSettingsWindow()
-	settingsWin = createBlizzardWindow("BagForeverSettingsFrame", 400, 540, nil)
+	settingsWin = createBlizzardWindow("BagForeverSettingsFrame", 410, 606, nil)
 	settingsWin._charRows = {}
 	settingsWin._checks = {}
 	setWindowTitle(settingsWin, "Bag Forever v" .. ns.VERSION .. " - " .. L("Ayarlar", "Settings"))
@@ -2288,6 +2379,14 @@ local function buildSettingsWindow()
 	addOpt("showKeyring", "Anahtarlığı çantaya dahil et", "Include Keyring in bags", function()
 		UI.refreshBags(true)
 	end)
+	addOpt("highlightNewItems", "Yeni gelen eşyaları parlat", "Highlight newly acquired items", function(v)
+		if not v and Store.clearAllNewItems then Store.clearAllNewItems() end
+		UI.refreshBags(false)
+	end)
+	addOpt("showBoEBadge", "Satılabilir BoE eşyalarda etiket göster", "Show BoE badge on unbound gear", function()
+		UI.refreshBags(false)
+		UI.refreshBank(false)
+	end)
 	addOpt("visualSort", "Eşyaları türüne göre sırala (Junk en altta, 0 yük)", "Visual sort by item type (Junk at bottom, zero lag)", function(v)
 		local _, _, ch = getViewedChar()
 		if ch and ch.visualOrder then
@@ -2302,6 +2401,7 @@ local function buildSettingsWindow()
 	end)
 	addOpt("autoOpenAtVendor", "Satıcıda çantayı otomatik aç", "Auto-open bags at vendor")
 	addOpt("autoSellJunk", "Satıcıda gri çöpleri otomatik sat", "Auto-sell gray junk at vendor")
+	addOpt("autoRepair", "Satıcıda ekipmanı otomatik onar", "Auto-repair gear at vendor")
 	addOpt("lootFilterEnabled", "Akıllı Loot: Eşik altındaki ucuz çöpleri alma", "Smart Loot: skip cheap junk below price limit", function()
 		if ns.Sort and ns.Sort.syncAutoLoot then ns.Sort.syncAutoLoot() end
 	end)
@@ -2385,7 +2485,7 @@ local function buildSettingsWindow()
 	enBtn:SetPoint("LEFT", trBtn, "RIGHT", 6, 0)
 
 	local charsTitle = inset:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	charsTitle:SetPoint("TOPLEFT", 12, -324)
+	charsTitle:SetPoint("TOPLEFT", 12, -388)
 	setText(charsTitle, L("Kayıtlı Karakterler", "Saved Characters"))
 
 	settingsWin:SetPoint("CENTER", UIParent, "CENTER", 0, 0)

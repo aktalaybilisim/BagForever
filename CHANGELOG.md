@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- **New-item highlight:** newly looted, bought, crafted, or received items get a subtle warm golden border glow and corner sparkle on the `ARTWORK` layer (dims cleanly under Blizzard targeting overlays). Dragging, swapping, or sorting existing items never falsely marks them as new; hovering a slot clears its glow and closing the bag window clears the rest. Toggleable in Settings (`highlightNewItems`, on by default).
+- **Unbound BoE / BoU corner badge:** Uncommon+ unbound Bind-on-Equip (`BoE`) and Bind-on-Use (`BoU`) items display a compact corner tag so auctionable drops stand out at a glance, while soulbound copies hide the badge. Toggleable in Settings (`showBoEBadge`, on by default).
+- **Smart search filters (English & Turkish):** bag, bank, and Search All Characters boxes now support filter tags (`boe`/`satilabilir`, `bound`/`bop`/`bagli`, `new`/`yeni`, `quest`/`gorev`, `junk`/`cop`/`gri`, `green`/`yesil`, `blue`/`rare`/`mavi`, `epic`/`mor`, `legendary`, `equip`/`ekipman`, `weapon`/`silah`, `armor`/`zirh`, `consumable`/`iksir`, `reagent`/`malzeme`, `recipe`/`tarif`), vendor-price comparisons (`>50s`, `>=1g`, `<50c`), and `!` exclusion (`equip !bound`, `!junk`), alongside normal item name and `#ID` search.
+- **Turkish input glyph fix:** search boxes now normalize unsupported WoW font glyphs (`ş, ğ, ı, Ş, Ğ, İ`) as you type while preserving cursor position so search input never renders missing-glyph boxes (`▯`).
+- **Optional auto-repair at vendors:** new Settings toggle and `/bagf repair on|off` (`/bagf onar`) command to repair gear automatically at repair merchants and print the cost in chat (off by default).
+- **BankFrame taint hardening:** moved internal `BankFrame` override state out of Blizzard's `BankFrame` table into local addon variables.
+
 ## 0.2.1
 
 - **Color-coded & separated profession bags:** every specialty bag type (Skinning / Leatherworking including WoW Forever's `Apprentice's Skinning Satchel`, Herb, Mining, Soul, Enchanting, Engineering, Gem, Inscription, Tackle Box / Fishing, Cooking, Quiver, Ammo Pouch, Reagent Bag, and Keyring) now renders with a distinct WoW-native slot tint, colored border rim, and its own separated section with a matching divider in both bags and bank.

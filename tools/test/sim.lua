@@ -48,8 +48,10 @@ local function frameMethod(k)
 	end end
 	if k == "UnregisterEvent" then return function(self, ev) if self._events then self._events[ev] = nil end end end
 	if k == "CreateTexture" or k == "CreateFontString" or k == "CreateAnimationGroup" then return function() return frameStub() end end
-	if k == "SetText" then return function(self, s) self._text = s; if self._OnTextChanged then self._OnTextChanged(self) end end end
+	if k == "SetText" then return function(self, s) self._text = s; self._cursor = #(s or ""); if self._OnTextChanged then self._OnTextChanged(self) end end end
 	if k == "GetText" then return function(self) return self._text or "" end end
+	if k == "GetCursorPosition" then return function(self) return self._cursor or #(self._text or "") end end
+	if k == "SetCursorPosition" then return function(self, p) self._cursor = p end end
 	if k == "SetChecked" then return function(self, v) self._checked = v and true or false end end
 	if k == "GetChecked" then return function(self) return self._checked end end
 	if k == "SetID" then return function(self, id) self._id = id end end
@@ -70,6 +72,8 @@ local function frameMethod(k)
 	if k == "SetHeight" then return function(self, h) self._h = h end end
 	if k == "GetWidth" then return function(self) return self._w or 100 end end
 	if k == "GetHeight" then return function(self) return self._h or 100 end end
+	if k == "SetAlpha" then return function(self, a) self._alpha = a end end
+	if k == "GetAlpha" then return function(self) return self._alpha or 1 end end
 	if k == "IsShown" or k == "IsVisible" then return function(self) return self._shown ~= false end end
 	if k == "Show" then return function(self)
 		local was = self._shown ~= false
@@ -215,18 +219,20 @@ local JUNK_CHEAP_LINK = "|cff9d9d9d|Hitem:2934::::::::60:::::::|h[Ruined Pelt]|h
 local JUNK_DEAR_LINK = "|cff9d9d9d|Hitem:3670::::::::60:::::::|h[Large Slimy Bone]|h|r"
 local QUEST_LINK = "|cffffffff|Hitem:99901::::::::60:::::::|h[Sealed Quest Letter]|h|r"
 local NOVALUE_GRAY_LINK = "|cff9d9d9d|Hitem:99902::::::::60:::::::|h[Cracked Keepsake]|h|r"
+local BOE_SWORD_LINK = "|cff1eff00|Hitem:99903::::::::60:::::::|h[Verdant Blade]|h|r"
 
--- GetItemInfo tuple: name, link, quality, iLvl, reqLvl, type, subType, maxStack, equipLoc, icon, sellPrice, classID, subClassID
+-- GetItemInfo tuple: name, link, quality, iLvl, reqLvl, type, subType, maxStack, equipLoc, icon, sellPrice, classID, subClassID, bindType
 local ITEM_DB = {
-	[4306]  = { "Silk Cloth", SILK_LINK, 1, 1, 1, "Trade Goods", "Cloth", 20, "", "Interface\\Icons\\INV_Fabric_Silk_01", 150, 7, 5 },
-	[2592]  = { "Wool Cloth", WOOL_LINK, 1, 1, 1, "Trade Goods", "Cloth", 20, "", "Interface\\Icons\\INV_Fabric_Wool_01", 33, 7, 5 },
-	[10844] = { "Spire of Hakkar", STAFF_LINK, 3, 50, 45, "Weapon", "Staves", 1, "", "Interface\\Icons\\INV_Staff_32", 25000, 2, 10 },
-	[6948]  = { "Hearthstone", HEARTH_LINK, 1, 1, 1, "Miscellaneous", "Other", 1, "", "Interface\\Icons\\INV_Misc_Rune_01", 0, 15, 0 },
-	[118]   = { "Minor Healing Potion", POT_LINK, 1, 5, 1, "Consumable", "Potion", 5, "", "Interface\\Icons\\INV_Potion_49", 5, 0, 1 },
-	[2934]  = { "Ruined Pelt", JUNK_CHEAP_LINK, 0, 1, 1, "Miscellaneous", "Junk", 10, "", "Interface\\Icons\\INV_Misc_Pelt_Wolf_Ruin_04", 5, 15, 0 },
-	[3670]  = { "Large Slimy Bone", JUNK_DEAR_LINK, 0, 25, 1, "Miscellaneous", "Junk", 10, "", "Interface\\Icons\\INV_Misc_Bone_01", 120, 15, 0 },
-	[99902] = { "Cracked Keepsake", NOVALUE_GRAY_LINK, 0, 1, 1, "Miscellaneous", "Junk", 1, "", "Interface\\Icons\\INV_Misc_Gem_01", 0, 15, 0 },
-	[99901] = { "Sealed Quest Letter", QUEST_LINK, 1, 1, 1, "Quest", "Quest", 1, "", "Interface\\Icons\\INV_Letter_15", 0, 12, 0 },
+	[4306]  = { "Silk Cloth", SILK_LINK, 1, 1, 1, "Trade Goods", "Cloth", 20, "", "Interface\\Icons\\INV_Fabric_Silk_01", 150, 7, 5, 0 },
+	[2592]  = { "Wool Cloth", WOOL_LINK, 1, 1, 1, "Trade Goods", "Cloth", 20, "", "Interface\\Icons\\INV_Fabric_Wool_01", 33, 7, 5, 0 },
+	[10844] = { "Spire of Hakkar", STAFF_LINK, 3, 50, 45, "Weapon", "Staves", 1, "", "Interface\\Icons\\INV_Staff_32", 25000, 2, 10, 1 },
+	[6948]  = { "Hearthstone", HEARTH_LINK, 1, 1, 1, "Miscellaneous", "Other", 1, "", "Interface\\Icons\\INV_Misc_Rune_01", 0, 15, 0, 1 },
+	[118]   = { "Minor Healing Potion", POT_LINK, 1, 5, 1, "Consumable", "Potion", 5, "", "Interface\\Icons\\INV_Potion_49", 5, 0, 1, 0 },
+	[2934]  = { "Ruined Pelt", JUNK_CHEAP_LINK, 0, 1, 1, "Miscellaneous", "Junk", 10, "", "Interface\\Icons\\INV_Misc_Pelt_Wolf_Ruin_04", 5, 15, 0, 0 },
+	[3670]  = { "Large Slimy Bone", JUNK_DEAR_LINK, 0, 25, 1, "Miscellaneous", "Junk", 10, "", "Interface\\Icons\\INV_Misc_Bone_01", 120, 15, 0, 0 },
+	[99902] = { "Cracked Keepsake", NOVALUE_GRAY_LINK, 0, 1, 1, "Miscellaneous", "Junk", 1, "", "Interface\\Icons\\INV_Misc_Gem_01", 0, 15, 0, 0 },
+	[99901] = { "Sealed Quest Letter", QUEST_LINK, 1, 1, 1, "Quest", "Quest", 1, "", "Interface\\Icons\\INV_Letter_15", 0, 12, 0, 4 },
+	[99903] = { "Verdant Blade", BOE_SWORD_LINK, 2, 35, 30, "Weapon", "Swords", 1, "INVTYPE_WEAPON", "Interface\\Icons\\INV_Sword_04", 8500, 2, 7, 2 },
 }
 GetItemInfo = function(arg)
 	local id = type(arg) == "number" and arg or tonumber(tostring(arg):match("item:(%d+)"))
@@ -796,5 +802,75 @@ expect(reagEmptyBtn and reagEmptyBtn._pt and skinEmptyBtn._pt and reagEmptyBtn._
 local sumTxt = _G.BagForeverBagFrame._slotSummary:GetText() or ""
 expect(sumTxt:find("/ 32", 1, true) ~= nil and sumTxt:find("+4", 1, true) ~= nil and sumTxt:find("+3", 1, true) ~= nil and sumTxt:find("+8", 1, true) ~= nil,
 	"Footer separates normal free/total (/ 32) from Herb (+4), Skinning (+3), and Reagent (+8)")
+
+-- 15. New-item glow (diff-tracked), BoE badge (unbound vs bound), smart search filters, and auto-repair
+ns.UI.showBags()
+-- 15a. Newly looted unbound BoE sword triggers new-item glow + BoE badge; bound copy hides BoE badge
+fakeBags[0].items[14] = { itemID = 99903, stackCount = 1, hyperlink = BOE_SWORD_LINK, iconFileID = ITEM_DB[99903][10], quality = 2, isBound = false }
+fakeBags[0].items[15] = { itemID = 99903, stackCount = 1, hyperlink = BOE_SWORD_LINK, iconFileID = ITEM_DB[99903][10], quality = 2, isBound = true }
+fire("BAG_UPDATE", 0)
+runTimers()
+local boeBtn = _G.BagForeverBagFrame._slotsByBag[0][14]
+local boundBtn = _G.BagForeverBagFrame._slotsByBag[0][15]
+expect(boeBtn and boeBtn._newGlow and boeBtn._newGlow:IsShown() and boeBtn._newSpark and boeBtn._newSpark:IsShown(),
+	"Newly acquired item displays warm golden new-item glow and sparkle")
+expect(boeBtn._bindTag and boeBtn._bindTag:IsShown() and boeBtn._bindTag:GetText() == "BoE",
+	"Unbound BoE Uncommon gear displays crisp BoE badge")
+expect(boundBtn and boundBtn._bindTag and not boundBtn._bindTag:IsShown(),
+	"Already-bound copy of a BoE item hides the BoE badge")
+
+-- 15b. Moving an existing item across bags (total count unchanged) does NOT falsely mark it as new
+fakeBags[1].items[8] = fakeBags[0].items[12] -- Hearthstone moved from (0,12) to (1,8)
+fakeBags[0].items[12] = nil
+fire("BAG_UPDATE", 0)
+fire("BAG_UPDATE", 1)
+runTimers()
+local movedHearthBtn = _G.BagForeverBagFrame._slotsByBag[1][8]
+expect(movedHearthBtn and movedHearthBtn._newGlow and not movedHearthBtn._newGlow:IsShown(),
+	"Moving an item across bags does not falsely trigger the new-item glow")
+
+-- 15c. Smart search filters highlight exact matching slots in the bag window
+_G.BagForeverBagFrame._query = "boe"
+ns.UI.refreshBags(false)
+expect(boeBtn:GetAlpha() == 1.0 and boundBtn:GetAlpha() < 0.5,
+	"Bag search 'boe' highlights unbound BoE slot and dims bound copy")
+_G.BagForeverBagFrame._query = "new"
+ns.UI.refreshBags(false)
+expect(boeBtn:GetAlpha() == 1.0 and movedHearthBtn:GetAlpha() < 0.5,
+	"Bag search 'new' highlights only newly acquired slots")
+_G.BagForeverBagFrame._query = ""
+ns.UI.refreshBags(false)
+-- Typing unsupported Turkish glyphs ('ş','ğ','ı') in the search EditBox normalizes them via ns.T so no missing-glyph boxes appear
+_G.BagForeverSearchFrame._box:SetText("yeşil")
+expect(_G.BagForeverSearchFrame._box:GetText() == "yesil" and _G.BagForeverSearchFrame._box:GetCursorPosition() == 5,
+	"Search EditBox converts unsupported Turkish glyphs (ş -> s) cleanly while keeping cursor aligned")
+expect(_G.BagForeverSearchFrame._results and #_G.BagForeverSearchFrame._results >= 1,
+	"Search All Characters with 'yeşil' returns green Uncommon items")
+_G.BagForeverSearchFrame._box:SetText("")
+
+-- 15d. Hovering a new slot dismisses its new-item glow immediately; closing bags clears remaining new items
+if boeBtn._OnEnter then boeBtn._OnEnter(boeBtn) end
+expect(not boeBtn._newGlow:IsShown() and not ns.Store.isNewSlot(0, 14),
+	"Hovering a newly acquired slot clears its new-item highlight immediately")
+expect(ns.Store.isNewSlot(0, 15) == true, "Uninspected new slot stays marked until viewed or bags closed")
+ns.UI.hideBags()
+expect(ns.Store.isNewSlot(0, 15) == false, "Closing the bag window clears remaining new-item highlights")
+
+-- 15e. Auto-repair at vendors (off by default, repairs when enabled and affordable, skips when unaffordable)
+local repairCost, canRep, repairCalls = 15000, true, 0
+CanMerchantRepair = function() return canRep end
+GetRepairAllCost = function() return repairCost, canRep end
+RepairAllItems = function() repairCalls = repairCalls + 1 end
+db.autoRepair = false
+fire("MERCHANT_SHOW")
+expect(repairCalls == 0, "Auto-repair does nothing while disabled by default")
+db.autoRepair = true
+fire("MERCHANT_SHOW")
+expect(repairCalls == 1, "Auto-repair calls RepairAllItems() on MERCHANT_SHOW when enabled and affordable")
+repairCost = 9999999 -- more than player's 254320c
+fire("MERCHANT_SHOW")
+expect(repairCalls == 1, "Auto-repair skips RepairAllItems() when player lacks gold")
+db.autoRepair = false
+fire("MERCHANT_CLOSED")
 
 print("SIM DONE")
