@@ -72,11 +72,15 @@ function Store.getSlotQuestInfo(bag, slot, info, isLive)
 			local ok, a, b, c = pcall(fn, bag, slot)
 			if ok and not isSecret(a) then
 				if type(a) == "table" then
-					if a.questID and not a.isActive then isStarter = true end
-					if a.isQuestItem or a.questID then isQuest = true end
+					local qid = (not isSecret(a.questID)) and tonumber(a.questID) or nil
+					local active = (not isSecret(a.isActive)) and a.isActive or false
+					if qid and qid > 0 and not active then isStarter = true end
+					if a.isQuestItem or (qid and qid > 0) then isQuest = true end
 				else
-					if b and not c then isStarter = true end
-					if a or b then isQuest = true end
+					local qid = (not isSecret(b)) and tonumber(b) or nil
+					local active = (not isSecret(c)) and c or false
+					if qid and qid > 0 and not active then isStarter = true end
+					if a or (qid and qid > 0) then isQuest = true end
 				end
 			end
 		end
@@ -100,6 +104,62 @@ function Store.getBankSlotPurchaseInfo(realm, charKey)
 			if not full and GetBankSlotCost then
 				local okC, c = pcall(GetBankSlotCost, numSlots)
 				if okC and not isSecret(c) then cost = tonumber(c) end
+			end
+			if currentChar then
+				currentChar.bankPurchased = numSlots
+				currentChar.bankFull = full
+			end
+			return numSlots, full, cost, true
+		end
+	end
+
+	-- WoW Forever (1.60.x) & modern clients use C_Bank instead of legacy GetNumBankSlots / GetBankSlotCost.
+	local bankType = Enum and Enum.BankType and Enum.BankType.Character
+	if live and C_Bank and bankType ~= nil and (C_Bank.FetchPurchasedBankTabData or C_Bank.FetchNumPurchasedBankTabs) then
+		local numSlots
+		if C_Bank.FetchPurchasedBankTabData then
+			local okD, list = pcall(C_Bank.FetchPurchasedBankTabData, bankType)
+			if okD and type(list) == "table" then
+				local highestIdx = 0
+				for i = 1, #list do
+					local tid = type(list[i]) == "table" and tonumber(list[i].ID) or nil
+					if tid and tid > ns.NUM_BAG_SLOTS then
+						local idx = tid - ns.NUM_BAG_SLOTS
+						if idx > highestIdx then highestIdx = idx end
+					end
+				end
+				numSlots = math.max(#list, highestIdx)
+			end
+		end
+		if numSlots == nil and C_Bank.FetchNumPurchasedBankTabs then
+			local okN, n = pcall(C_Bank.FetchNumPurchasedBankTabs, bankType)
+			if okN and not isSecret(n) and tonumber(n) then numSlots = tonumber(n) end
+		end
+		if numSlots ~= nil then
+			local full = false
+			if C_Bank.HasMaxBankTabs then
+				local okM, m = pcall(C_Bank.HasMaxBankTabs, bankType)
+				if okM and not isSecret(m) then full = m and true or false end
+			end
+			local cost
+			if not full and C_Bank.FetchNextPurchasableBankTabData then
+				local okT, data = pcall(C_Bank.FetchNextPurchasableBankTabData, bankType)
+				if okT and type(data) == "table" then
+					local c = data.tabCost or data.cost
+					if c ~= nil and not isSecret(c) then cost = tonumber(c) end
+				elseif okT and data == nil and not C_Bank.HasMaxBankTabs then
+					full = true
+				end
+			end
+			if not full and cost == nil and GetBankSlotCost then
+				local okC, c = pcall(GetBankSlotCost, numSlots)
+				if okC and not isSecret(c) then cost = tonumber(c) end
+			end
+			if not full and cost == nil and C_Bank.CanPurchaseBankTab then
+				local okCan, canBuy = pcall(C_Bank.CanPurchaseBankTab, bankType)
+				if okCan and not isSecret(canBuy) and canBuy == false then
+					full = true
+				end
 			end
 			if currentChar then
 				currentChar.bankPurchased = numSlots

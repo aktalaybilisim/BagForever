@@ -546,8 +546,20 @@ local emptyBtnBefore = _G.BagForeverBagFrame._slotsByBag[0][12]
 local questBtn = _G.BagForeverBagFrame._slotsByBag[0][7]
 expect(junkBtn and hearthBtn and junkBtn._pt and hearthBtn._pt and junkBtn._pt[5] < hearthBtn._pt[5],
 	"Visual type sort places Junk below Hearthstone with zero server moves")
-expect(questBtn and questBtn._questMist and questBtn._questMist:IsShown() and questBtn._questGlow and questBtn._questGlow:IsShown() and questBtn._questBang and questBtn._questBang:IsShown(),
-	"Quest starter item displays subtle yellow mist glow and exclamation badge")
+expect(questBtn and questBtn._questBang and questBtn._questBang:IsShown() and questBtn._questMist and not questBtn._questMist:IsShown(),
+	"Unread quest-starter item displays native Blizzard quest exclamation mark without washing it out")
+-- Active/regular quest item (already accepted or objective drop) shows soft yellow mist and hides the exclamation mark
+local origQuestInfoFn = C_Container.GetContainerItemQuestInfo
+C_Container.GetContainerItemQuestInfo = function(b, s)
+	local it = fakeBags[b] and fakeBags[b].items[s]
+	if it and it.itemID == 99901 then return { isQuestItem = true, questID = 777, isActive = true } end
+	return { isQuestItem = false }
+end
+ns.UI.refreshBags(false)
+expect(questBtn._questMist:IsShown() and questBtn._questGlow:IsShown() and not questBtn._questBang:IsShown(),
+	"Active quest item displays subtle yellow mist and hides starter exclamation mark")
+C_Container.GetContainerItemQuestInfo = origQuestInfoFn
+ns.UI.refreshBags(false)
 -- Manual drag-and-drop: moving Hearthstone from (0,5) to empty (0,12) keeps it at (0,12)'s visual cell!
 local targetX, targetY = emptyBtnBefore._pt[4], emptyBtnBefore._pt[5]
 fakeBags[0].items[12] = fakeBags[0].items[5]
@@ -880,5 +892,62 @@ fire("MERCHANT_SHOW")
 expect(repairCalls == 1, "Auto-repair skips RepairAllItems() when player lacks gold")
 db.autoRepair = false
 fire("MERCHANT_CLOSED")
+
+-- 16. Minimap button radius tracks actual Minimap dimensions (198px on WoW Forever -> radius 104, never inside map)
+Minimap:SetSize(198, 198)
+if Minimap._OnSizeChanged then Minimap._OnSizeChanged(Minimap) end
+local mmBtn = _G.BagForeverMinimapButton
+local mmDist = mmBtn and mmBtn._pt and math.sqrt((mmBtn._pt[4] or 0)^2 + (mmBtn._pt[5] or 0)^2) or 0
+expect(mmDist > 103.5 and mmDist < 104.5,
+	"Minimap button orbits the outer ring of Forever's 198px minimap (radius = 104, matching LibDBIcon)")
+
+-- 17. WoW Forever C_Bank purchase info (exact tabCost, Buy Slot button, confirmation popup with price, PurchaseBankTab)
+local origGetNumBank, origGetBankCost, origPurchaseSlot = GetNumBankSlots, GetBankSlotCost, PurchaseSlot
+GetNumBankSlots, GetBankSlotCost, PurchaseSlot = nil, nil, nil
+Enum.BankType = { Character = 0, Account = 2 }
+local cBankTabs = { { ID = 6 }, { ID = 7 }, { ID = 8 }, { ID = 9 } }
+local cBankBuyCalls = 0
+local cBankNextCost = GetMoney() + 250000 -- higher than player's gold -> tests confirmation popup + OnAccept gold check
+local lastPopupShown = nil
+local lastUiError = nil
+local origPopupShow = StaticPopup_Show
+StaticPopup_Show = function(which) lastPopupShown = which end
+UIErrorsFrame = { AddMessage = function(_, msg) lastUiError = msg end }
+C_Bank = {
+	CloseBankFrame = function() end,
+	FetchPurchasedBankTabData = function() return cBankTabs end,
+	HasMaxBankTabs = function() return #cBankTabs >= 9 end,
+	FetchNextPurchasableBankTabData = function() return { tabCost = cBankNextCost, canAfford = (GetMoney() >= cBankNextCost) } end,
+	PurchaseBankTab = function(bt)
+		if bt == 0 then
+			cBankBuyCalls = cBankBuyCalls + 1
+			cBankTabs[#cBankTabs + 1] = { ID = 5 + #cBankTabs + 1 }
+		end
+	end,
+}
+fire("BANKFRAME_OPENED")
+runTimers()
+local pNum, pFull, pCost, pLive = ns.Store.getBankSlotPurchaseInfo(ns.Store.current())
+expect(pNum == 4 and pFull == false and pCost == cBankNextCost and pLive == true,
+	"WoW Forever C_Bank returns exact purchased count (4) and next slot cost")
+expect(_G.BagForeverBankFrame._buySlotBtn and _G.BagForeverBankFrame._buySlotBtn:IsShown(),
+	"Bank window shows Buy Slot button on WoW Forever via C_Bank even when short on gold")
+ns.Core.askBuyBankSlot(nil)
+expect(lastPopupShown == "BAGFOREVER_BUY_BANK_SLOT" and StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"].text:find("UI-GoldIcon", 1, true) ~= nil,
+	"Clicking unpurchased bank slot opens confirmation popup showing exact price even when short on gold")
+StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"].OnAccept()
+expect(cBankBuyCalls == 0 and lastUiError ~= nil,
+	"Accepting confirmation popup while short on gold blocks purchase and reports on-screen error")
+cBankNextCost = 10000 -- 1g (affordable)
+lastPopupShown = nil
+ns.Core.askBuyBankSlot(nil)
+expect(lastPopupShown == "BAGFOREVER_BUY_BANK_SLOT" and StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"].text:find("1", 1, true) ~= nil,
+	"Clicking unpurchased bank slot opens confirmation popup when affordable")
+StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"].OnAccept()
+expect(cBankBuyCalls == 1 and #cBankTabs == 5,
+	"Accepting confirmation popup when affordable calls C_Bank.PurchaseBankTab(Character) on WoW Forever")
+fire("BANKFRAME_CLOSED")
+StaticPopup_Show = origPopupShow
+GetNumBankSlots, GetBankSlotCost, PurchaseSlot = origGetNumBank, origGetBankCost, origPurchaseSlot
 
 print("SIM DONE")

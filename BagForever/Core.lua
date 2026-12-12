@@ -93,6 +93,11 @@ local function onBlocked(kind, addon, fn)
 	end
 	if combat or now() - lastBlockedSay < 30 then return end
 	lastBlockedSay = now()
+	if tostring(fn):find("PurchaseBankTab", 1, true) then
+		Print(L("Oyun banka sekmesi alımını yalnızca Blizzard bankasından kabul ediyor. Bankacıyla Shift'e basılı tutarak konuşun ve oradan satın alın.",
+			"The game only allows buying bank tabs from Blizzard's bank frame. Hold Shift while talking to the banker to buy it there."))
+		return
+	end
 	Print(L("Oyun şu işlemi engelledi: ", "The game blocked this call: ") .. tostring(fn)
 		.. L(" (detaylar /bagf log içinde)", " (details in /bagf log)"))
 end
@@ -108,6 +113,7 @@ StaticPopupDialogs["BAGFOREVER_RELOAD"] = {
 	timeout = 0,
 	whileDead = true,
 	hideOnEscape = true,
+	preferredIndex = 3,
 }
 
 function Core.askReload()
@@ -116,33 +122,65 @@ function Core.askReload()
 		"Reload the interface now to apply the language change?"))
 	d.button1 = ns.T(L("Yeniden Yükle", "Reload"))
 	d.button2 = ns.T(L("Sonra", "Later"))
-	if StaticPopup_Show then StaticPopup_Show("BAGFOREVER_RELOAD") end
+	if StaticPopup_Show then
+		local ok, dialog = pcall(StaticPopup_Show, "BAGFOREVER_RELOAD")
+		if ok and dialog and dialog.SetFrameStrata then dialog:SetFrameStrata("FULLSCREEN_DIALOG") end
+	end
 end
+
+local pendingBuyCost = nil
 
 StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"] = {
 	text = "",
 	button1 = "Purchase",
 	button2 = "Cancel",
 	OnAccept = function()
-		if not PurchaseSlot then
-			-- Forever's bank has tabs bought in Blizzard's own bank window.
+		if not Store.atBank then return end
+		if InCombatLockdown and InCombatLockdown() then
+			Print(L("Savaş sırasında banka slotu satın alınamaz.", "Cannot purchase a bank slot during combat."))
+			return
+		end
+		local realm, charKey = Store.current()
+		local _, bankFull, liveCost = Store.getBankSlotPurchaseInfo(realm, charKey)
+		if bankFull then
+			Print(L("Tüm banka slotları zaten satın alınmış.", "All bank bag slots are already purchased."))
+			return
+		end
+		local cost = liveCost or pendingBuyCost
+		local money = (GetMoney and GetMoney()) or 0
+		if cost and money < cost then
+			local errMsg = L("Yeni banka slotu için yeterli altınınız yok (", "Not enough gold for the next bank slot (")
+				.. P.formatMoney(cost, true) .. ")."
+			if UIErrorsFrame and UIErrorsFrame.AddMessage then
+				pcall(UIErrorsFrame.AddMessage, UIErrorsFrame, ns.T(L("Yeterli altınınız yok.", "Not enough money.")), 1.0, 0.1, 0.1, 1.0)
+			end
+			Print(errMsg)
+			return
+		end
+		local bankType = Enum and Enum.BankType and Enum.BankType.Character
+		local bought = false
+		if PurchaseSlot then
+			bought = pcall(PurchaseSlot)
+		elseif C_Bank and C_Bank.PurchaseBankTab and bankType ~= nil then
+			bought = pcall(C_Bank.PurchaseBankTab, bankType)
+		else
 			Print(L("Banka sekmesi almak için bankacıyla Shift basılıyken konuşun; Blizzard'ın bankası açılır.",
 				"To buy a bank tab, hold Shift while talking to the banker to open Blizzard's bank."))
-		else
-			pcall(PurchaseSlot)
-			if C_Timer and C_Timer.After then
-				C_Timer.After(0.4, function()
-					if Store.atBank then
-						Store.scanBank()
-						if ns.UI and ns.UI.refreshBank then ns.UI.refreshBank(true) end
-					end
-				end)
-			end
+			return
+		end
+		if bought and C_Timer and C_Timer.After then
+			C_Timer.After(0.4, function()
+				if Store.atBank then
+					Store.scanBank()
+					if ns.UI and ns.UI.refreshBank then ns.UI.refreshBank(true) end
+				end
+			end)
 		end
 	end,
 	timeout = 0,
 	whileDead = false,
 	hideOnEscape = true,
+	preferredIndex = 3,
 }
 
 function Core.askBuyBankSlot(cost)
@@ -151,19 +189,35 @@ function Core.askBuyBankSlot(cost)
 		Print(L("Savaş sırasında banka slotu satın alınamaz.", "Cannot purchase a bank slot during combat."))
 		return
 	end
-	local money = (GetMoney and GetMoney()) or 0
-	if cost and money < cost then
-		Print(L("Yeni banka slotu için yeterli altınınız yok (", "Not enough gold for the next bank slot (")
-			.. P.formatMoney(cost, true) .. ").")
+	local realm, charKey = Store.current()
+	local numPurchased, bankFull, liveCost = Store.getBankSlotPurchaseInfo(realm, charKey)
+	if bankFull then
+		Print(L("Tüm banka slotları zaten satın alınmış.", "All bank bag slots are already purchased."))
 		return
 	end
+	if cost == nil then cost = liveCost end
+	pendingBuyCost = cost
+	local money = (GetMoney and GetMoney()) or 0
+	local canAfford = (not cost) or (money >= cost)
+	local nextIdx = (numPurchased or 0) + 1
+	log("askBuyBankSlot(#" .. tostring(nextIdx) .. ", cost=" .. tostring(cost) .. ", canAfford=" .. tostring(canAfford) .. ")")
 	local d = StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"]
-	local priceStr = cost and P.formatMoney(cost, true) or ""
-	d.text = ns.T(L("Yeni banka çanta slotu satın alınsın mı?", "Purchase an additional bank bag slot?"))
-		.. (priceStr ~= "" and ("\n\n" .. priceStr) or "")
+	local priceStr = cost and P.formatMoney(cost, "icons") or nil
+	if priceStr and not canAfford then
+		priceStr = "|cffff4444" .. priceStr .. "|r"
+	end
+	if priceStr then
+		d.text = ns.T(string.format(L("Banka çanta slotu #%d satın alınsın mı?", "Purchase bank bag slot #%d?"), nextIdx))
+			.. "\n\n" .. priceStr
+	else
+		d.text = ns.T(string.format(L("Banka çanta slotu #%d satın alınsın mı?", "Purchase bank bag slot #%d?"), nextIdx))
+	end
 	d.button1 = ns.T(L("Satın Al", "Purchase"))
 	d.button2 = ns.T(L("İptal", "Cancel"))
-	if StaticPopup_Show then StaticPopup_Show("BAGFOREVER_BUY_BANK_SLOT") end
+	if StaticPopup_Show then
+		local ok, dialog = pcall(StaticPopup_Show, "BAGFOREVER_BUY_BANK_SLOT")
+		if ok and dialog and dialog.SetFrameStrata then dialog:SetFrameStrata("FULLSCREEN_DIALOG") end
+	end
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -633,7 +687,10 @@ on("PLAYER_LOGIN", function()
 		Store.atBank = true
 		Store.scanBank()
 		local bypass = bankBypassNow()
-		log("BANKFRAME_OPENED" .. (bypass and " (Shift: Blizzard bank)" or ""))
+		local r, ck = Store.current()
+		local bp, bf, bc, bl = Store.getBankSlotPurchaseInfo(r, ck)
+		log("BANKFRAME_OPENED" .. (bypass and " (Shift: Blizzard bank)" or "")
+			.. " slots=" .. tostring(bp) .. " full=" .. tostring(bf) .. " cost=" .. tostring(bc) .. " live=" .. tostring(bl))
 		if bypass then
 			if ns.UI and ns.UI.showBags then ns.UI.showBags() end
 		elseif ns.UI and ns.UI.onBankOpened then
@@ -651,6 +708,8 @@ on("PLAYER_LOGIN", function()
 	end
 	on("PLAYERBANKBAGSLOTS_CHANGED", onBankBagSlotsChanged)
 	on("BAG_CONTAINER_UPDATE", onBankBagSlotsChanged)
+	on("BANK_TABS_CHANGED", onBankBagSlotsChanged)
+	on("BANK_TAB_SETTINGS_UPDATED", onBankBagSlotsChanged)
 	on("BANK_BAG_SLOT_FLAGS_UPDATED", onBankBagSlotsChanged)
 	on("BANKFRAME_CLOSED", function()
 		if Store.atBank then Store.scanBank() end

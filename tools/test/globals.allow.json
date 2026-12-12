@@ -113,5 +113,7 @@
   "ItemLocation",
   "CanMerchantRepair",
   "GetRepairAllCost",
-  "RepairAllItems"
+  "RepairAllItems",
+  "GetMinimapShape",
+  "UIErrorsFrame"
 ]

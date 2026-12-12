@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2
+
+- **Dynamic minimap button orbit (WoW Forever & square minimaps):** replaced the fixed 80px minimap radius with dynamic `LibDBIcon`-style ring positioning based on the live `Minimap` size (198px on WoW Forever vs 140px on Classic Era), plus `GetMinimapShape()` support for square/corner minimaps and an `OnSizeChanged` hook so the Bag Forever icon stays aligned on the outer minimap rim.
+- **WoW Forever `C_Bank` slot purchase & Blizzard-style confirmation:** added `C_Bank` support (`FetchPurchasedBankTabData`, `FetchNextPurchasableBankTabData`, `PurchaseBankTab`, `BANK_TABS_CHANGED`) alongside Classic Era's `GetNumBankSlots` / `PurchaseSlot`. Unpurchased bank bag slots now display the exact gold price in tooltips and enable the bottom-right **Buy Slot** button. Clicking an unpurchased slot or **Buy Slot** always opens a native WoW confirmation popup showing the slot number and gold price (tinted red if short on gold), and validates gold upon clicking **Purchase** with Blizzard's native `UIErrorsFrame` warning + chat notice if funds are insufficient.
+- **Crisp native `!` marker on unread quest-starting items:** replaced the small `AvailableQuestIcon` with Blizzard's full-slot dark-outlined `UI-Icon-QuestBang` (`!`) texture on the `ARTWORK` layer (keeping normal active quest items with soft yellow mist) so quest-starting scrolls stand out clearly while still dimming cleanly under Comprehend Scroll / Enchanting overlays.
+
 ## 0.3.1
 
 - **`0c` junk price limit preset:** added a `0c` quick-select button next to `25c`–`10s` in Settings so fresh/low-level characters can loot every gray item (even 1c–5c drops) with one click while keeping Smart Loot auto-loot and 1s window auto-close active.

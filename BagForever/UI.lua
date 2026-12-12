@@ -377,10 +377,11 @@ local function createSlotButton(proxy, bag, slot)
 	questGlow:Hide()
 	btn._questGlow = questGlow
 
+	-- Native Blizzard quest-starter exclamation mark ("!" with heavy dark outline) kept on ARTWORK
+	-- sublevel 3 so it stands out sharply even on bright yellow scrolls AND still dims cleanly under OVERLAY dimmers.
 	local qBang = btn:CreateTexture(nil, "ARTWORK", nil, 3)
-	qBang:SetSize(13, 13)
-	qBang:SetPoint("TOPLEFT", 1, -1)
-	qBang:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+	qBang:SetAllPoints()
+	qBang:SetTexture(TEXTURE_ITEM_QUEST_BANG or "Interface\\ContainerFrame\\UI-Icon-QuestBang")
 	qBang:Hide()
 	btn._questBang = qBang
 
@@ -523,8 +524,8 @@ local function updateSlotButton(btn, info, family, query, focusedBag, bagName)
 			end
 		end
 		if btn.IconQuestTexture then btn.IconQuestTexture:Hide() end
-		if btn._questMist then btn._questMist:SetShown(isQuest and matched) end
-		if btn._questGlow then btn._questGlow:SetShown(isQuest and matched) end
+		if btn._questMist then btn._questMist:SetShown(isQuest and not isStarter and matched) end
+		if btn._questGlow then btn._questGlow:SetShown(isQuest and not isStarter and matched) end
 		if btn._questBang then btn._questBang:SetShown(isStarter and matched) end
 		local showNew = matched and (not btn._cached) and (db and db.highlightNewItems ~= false) and info.isNew and true or false
 		if btn._newGlow then btn._newGlow:SetShown(showNew) end
@@ -1038,13 +1039,8 @@ local function updateBankBuyControls(win, realm, charKey, gridW)
 		local canAfford = money >= buyCost
 		if w >= 325 then
 			win._buySlotBtn:Show()
-			if canAfford then
-				if win._buySlotBtn.Enable then win._buySlotBtn:Enable() end
-				win._buySlotBtn:SetAlpha(1.0)
-			else
-				if win._buySlotBtn.Disable then win._buySlotBtn:Disable() end
-				win._buySlotBtn:SetAlpha(0.55)
-			end
+			if win._buySlotBtn.Enable then win._buySlotBtn:Enable() end
+			win._buySlotBtn:SetAlpha(canAfford and 1.0 or 0.85)
 		else
 			win._buySlotBtn:Hide()
 		end
@@ -1190,7 +1186,9 @@ local function refreshBagBar(win, bags, realm, charKey, cols, gridW)
 							GameTooltip:AddLine(ns.T(L("Yeterli altınınız yok", "Not enough gold")), 1, 0.3, 0.3)
 						end
 					end
-				elseif not isLive then
+				elseif isLive then
+					GameTooltip:AddLine(ns.T(L("Satın almak için tıklayın (veya Shift+Bankacı)", "Click to purchase slot (or Shift+Banker)")), 0.2, 1, 0.4)
+				else
 					GameTooltip:AddLine(ns.T(L("Bankacıda satın alınabilir", "Visit a banker to purchase")), 0.7, 0.7, 0.7)
 				end
 			elseif isKeyToggle then
@@ -2498,12 +2496,51 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Native Minimap Button
 
+local MINIMAP_SHAPES = {
+	ROUND = { true, true, true, true },
+	SQUARE = { false, false, false, false },
+	["CORNER-TOPLEFT"] = { false, false, false, true },
+	["CORNER-TOPRIGHT"] = { false, false, true, false },
+	["CORNER-BOTTOMLEFT"] = { false, true, false, false },
+	["CORNER-BOTTOMRIGHT"] = { true, false, false, false },
+	["SIDE-LEFT"] = { false, true, false, true },
+	["SIDE-RIGHT"] = { true, false, true, false },
+	["SIDE-TOP"] = { false, false, true, true },
+	["SIDE-BOTTOM"] = { true, true, false, false },
+	["TRICORNER-TOPLEFT"] = { false, true, true, true },
+	["TRICORNER-TOPRIGHT"] = { true, false, true, true },
+	["TRICORNER-BOTTOMLEFT"] = { true, true, false, true },
+	["TRICORNER-BOTTOMRIGHT"] = { true, true, true, false },
+}
+
 local function updateMinimapPos()
 	if not minimapBtn or not Minimap then return end
 	local angle = math.rad(db.minimapPos or 225)
-	local radius = 80
+	local cosA, sinA = math.cos(angle), math.sin(angle)
+	local q = 1
+	if cosA < 0 then q = q + 1 end
+	if sinA > 0 then q = q + 2 end
+
+	local mw = (Minimap.GetWidth and Minimap:GetWidth()) or 0
+	local mh = (Minimap.GetHeight and Minimap:GetHeight()) or 0
+	if mw < 80 then mw = ns.IS_FOREVER and 198 or 140 end
+	if mh < 80 then mh = ns.IS_FOREVER and 198 or 140 end
+	local rx = (mw / 2) + 5
+	local ry = (mh / 2) + 5
+
+	local shape = (GetMinimapShape and GetMinimapShape()) or "ROUND"
+	local quad = MINIMAP_SHAPES[shape] or MINIMAP_SHAPES.ROUND
+	local x, y
+	if quad[q] then
+		x, y = cosA * rx, sinA * ry
+	else
+		local diagX = math.sqrt(2 * rx * rx) - 10
+		local diagY = math.sqrt(2 * ry * ry) - 10
+		x = math.max(-rx, math.min(cosA * diagX, rx))
+		y = math.max(-ry, math.min(sinA * diagY, ry))
+	end
 	minimapBtn:ClearAllPoints()
-	minimapBtn:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius)
+	minimapBtn:SetPoint("CENTER", Minimap, "CENTER", x, y)
 end
 
 local function buildMinimapButton()
@@ -2561,6 +2598,9 @@ local function buildMinimapButton()
 	end)
 	minimapBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
+	if Minimap.HookScript then
+		pcall(Minimap.HookScript, Minimap, "OnSizeChanged", updateMinimapPos)
+	end
 	updateMinimapPos()
 	minimapBtn:SetShown(db.showMinimap ~= false)
 end

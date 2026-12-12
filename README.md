@@ -2,7 +2,7 @@
 
 # Bag Forever
 
-Version 0.3.1 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README](README.tr.md)
+Version 0.3.2 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README](README.tr.md)
 
 **All your bags in one window, and every item on every character one search away.**
 
@@ -73,7 +73,7 @@ Bag Forever sells and deletes only gray items, never quest items, and only when 
 
 ## Installation
 
-1. Download `BagForever-0.3.1.zip` from the [releases](https://github.com/aktalaybilisim/BagForever/releases) (or install it from [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)).
+1. Download `BagForever-0.3.2.zip` from the [releases](https://github.com/aktalaybilisim/BagForever/releases) (or install it from [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)).
 2. Extract the `BagForever` folder into your client's `Interface\AddOns\` folder:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\BagForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\BagForever`
@@ -87,7 +87,7 @@ npm install   # first time only
 npm test
 npm run globals
 
-# Build the release zip (.release\BagForever-0.3.1.zip)
+# Build the release zip (.release\BagForever-0.3.2.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 
