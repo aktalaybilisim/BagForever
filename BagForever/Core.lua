@@ -220,6 +220,66 @@ function Core.askBuyBankSlot(cost)
 	end
 end
 
+local pendingQuestDelete = nil
+
+StaticPopupDialogs["BAGFOREVER_DELETE_QUEST_ITEM"] = {
+	text = "",
+	button1 = "Delete",
+	button2 = "Cancel",
+	OnAccept = function()
+		local req = pendingQuestDelete
+		pendingQuestDelete = nil
+		if not (req and ns.QuestClean and ns.QuestClean.deleteSlot) then return end
+		ns.QuestClean.deleteSlot(req.bag, req.slot, req.itemID)
+		if ns.UI then
+			if ns.UI.refreshQuestClean then ns.UI.refreshQuestClean() end
+			if ns.UI.refreshBags then ns.UI.refreshBags(false) end
+		end
+	end,
+	OnCancel = function()
+		pendingQuestDelete = nil
+	end,
+	timeout = 0,
+	whileDead = false,
+	hideOnEscape = true,
+	preferredIndex = 3,
+}
+
+function Core.askDeleteQuestItem(entry)
+	if type(entry) ~= "table" or not entry.itemID then return end
+	if InCombatLockdown and InCombatLockdown() then
+		Print(L("Savaş sırasında eşya silinemez.", "Cannot delete items during combat."))
+		return
+	end
+	if CursorHasItem and CursorHasItem() then
+		Print(L("Önce imleçteki eşyayı bırakın.", "Drop the item on your cursor first."))
+		return
+	end
+	pendingQuestDelete = { bag = entry.bag, slot = entry.slot, itemID = entry.itemID }
+	local itemLabel = entry.link or entry.name or ("Item #" .. tostring(entry.itemID))
+	if entry.count and entry.count > 1 then
+		itemLabel = itemLabel .. " |cffffd100x" .. tostring(entry.count) .. "|r"
+	end
+	local qTitle = entry.questName and (" — " .. ns.T(entry.questName)) or ""
+	local reasonLine
+	if entry.status == "completed" then
+		reasonLine = "|cffff5555" .. ns.T(L("Görev tamamlandı", "Quest completed")) .. "|r|cffcccccc" .. qTitle .. "|r"
+	elseif entry.status == "abandoned" then
+		reasonLine = "|cffffa033" .. ns.T(L("Aktif görev günlüğünde yok", "Not in active quest log")) .. "|r|cffcccccc" .. qTitle .. "|r"
+	else
+		reasonLine = "|cffffcc66" .. ns.T(L("Aktif görevlerle eşleşmedi (kontrol edin)", "Not matched in active quests (verify)")) .. "|r"
+	end
+	local d = StaticPopupDialogs["BAGFOREVER_DELETE_QUEST_ITEM"]
+	d.text = ns.T(L("Bu görev eşyasını silmek istediğinizden emin misiniz?", "Are you sure you want to delete this quest item?"))
+		.. "\n\n" .. itemLabel .. "\n" .. reasonLine
+	d.button1 = ns.T(L("Sil", "Delete"))
+	d.button2 = ns.T(L("İptal", "Cancel"))
+	if StaticPopup_Show then
+		local ok, dialog = pcall(StaticPopup_Show, "BAGFOREVER_DELETE_QUEST_ITEM")
+		if ok and dialog and dialog.SetFrameStrata then dialog:SetFrameStrata("FULLSCREEN_DIALOG") end
+	end
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- Debounced bag & bank updates
 
@@ -234,6 +294,7 @@ local function flushPendingBags(seq)
 	if #copy == 0 then return end
 
 	Store.scanBagsBatch(copy)
+	if ns.QuestClean and ns.QuestClean.invalidate then ns.QuestClean.invalidate() end
 	for i = 1, #copy do
 		if ns.isBankBag(copy[i]) then
 			touchedBank = true
@@ -246,6 +307,7 @@ local function flushPendingBags(seq)
 		if touchedInv and ns.UI.refreshBags then ns.UI.refreshBags() end
 		if touchedBank and ns.UI.refreshBank then ns.UI.refreshBank() end
 		if (touchedInv or touchedBank) and ns.UI.refreshSearch then ns.UI.refreshSearch() end
+		if touchedInv and ns.UI.refreshQuestClean then ns.UI.refreshQuestClean() end
 	end
 end
 
@@ -543,6 +605,10 @@ local function onSlash(raw)
 		if ns.Sort and ns.Sort.deleteNextCheapJunk then
 			ns.Sort.deleteNextCheapJunk()
 		end
+	elseif cmd == "questclean" or cmd == "qc" or cmd == "gorevtemizle" or cmd == "gorev" then
+		if ns.UI and ns.UI.toggleQuestClean then
+			ns.UI.toggleQuestClean()
+		end
 	elseif cmd == "fiyat" or cmd == "price" then
 		if rest == "" then
 			Print(string.format(L("Mevcut ucuz çöp fiyat eşiği: %s (Akıllı Loot: %s). Değiştirmek için: /bagf fiyat 1s",
@@ -614,12 +680,12 @@ local function onSlash(raw)
 			for i = start, #list do Print(list[i]) end
 		end
 	elseif cmd == "reset" then
-		db.bagPos, db.bankPos, db.searchPos, db.mailPos = nil, nil, nil, nil
+		db.bagPos, db.bankPos, db.searchPos, db.mailPos, db.questCleanPos = nil, nil, nil, nil, nil
 		if ns.UI and ns.UI.resetPositions then ns.UI.resetPositions() end
 		Print(L("Pencere konumları sıfırlandı.", "Window positions reset."))
 	elseif cmd == "help" or cmd == "yardim" then
-		Print(L("/bagf — çanta | /bagf bank — banka | /bagf posta — posta kutusu & kalan gün | /bagf sort — düzenle | /bagf copsil — ucuz çöp sil | /bagf loot — akıllı loot | /bagf fiyat 1s — eşik | /bagf ara [isim] | /bagf gold | /bagf lang tr|en",
-			"/bagf — bags | /bagf bank — bank | /bagf mail — mailbox & days left | /bagf sort — sort | /bagf deljunk — delete cheap junk | /bagf loot — smart loot | /bagf price 1s — limit | /bagf search [name] | /bagf gold | /bagf lang tr|en"))
+		Print(L("/bagf — çanta | /bagf bank — banka | /bagf posta — posta kutusu & kalan gün | /bagf gorevtemizle — eski görev eşyaları | /bagf sort — düzenle | /bagf copsil — ucuz çöp sil | /bagf loot — akıllı loot | /bagf fiyat 1s — eşik | /bagf ara [isim] | /bagf gold | /bagf lang tr|en",
+			"/bagf — bags | /bagf bank — bank | /bagf mail — mailbox & days left | /bagf questclean — stale quest items | /bagf sort — sort | /bagf deljunk — delete cheap junk | /bagf loot — smart loot | /bagf price 1s — limit | /bagf search [name] | /bagf gold | /bagf lang tr|en"))
 	else
 		-- Any other text searches directly across all characters in chat!
 		Core.printSearch(clean)
@@ -661,6 +727,7 @@ on("PLAYER_LOGIN", function()
 	ns.setBindingNames()
 
 	Store.init(db)
+	if ns.QuestClean and ns.QuestClean.init then ns.QuestClean.init(db) end
 	if ns.Sort and ns.Sort.init then ns.Sort.init(db) end
 	if ns.Tooltip and ns.Tooltip.init then ns.Tooltip.init(db) end
 	installOverrides()
@@ -768,6 +835,26 @@ on("PLAYER_LOGIN", function()
 	on("LOOT_CLOSED", function()
 		if ns.Sort and ns.Sort.onLootClosed then ns.Sort.onLootClosed() end
 	end)
+	local questRefreshSeq = 0
+	local function onQuestStateChanged()
+		if ns.QuestClean and ns.QuestClean.invalidate then ns.QuestClean.invalidate() end
+		questRefreshSeq = questRefreshSeq + 1
+		local mySeq = questRefreshSeq
+		local finish = function()
+			if mySeq ~= questRefreshSeq then return end
+			if ns.UI and ns.UI.refreshBags then ns.UI.refreshBags(false) end
+			if ns.UI and ns.UI.refreshQuestClean then ns.UI.refreshQuestClean() end
+		end
+		if C_Timer and C_Timer.After then
+			C_Timer.After(0.25, finish)
+		else
+			finish()
+		end
+	end
+	on("QUEST_LOG_UPDATE", onQuestStateChanged)
+	on("QUEST_ACCEPTED", onQuestStateChanged)
+	on("QUEST_TURNED_IN", onQuestStateChanged)
+	on("QUEST_REMOVED", onQuestStateChanged)
 	on("PLAYER_REGEN_DISABLED", function()
 		if ns.Sort and ns.Sort.stop then ns.Sort.stop() end
 	end)
@@ -854,6 +941,10 @@ end
 
 function BagForever_DeleteCheapJunk()
 	if ns.Sort and ns.Sort.deleteNextCheapJunk then ns.Sort.deleteNextCheapJunk() end
+end
+
+function BagForever_ToggleQuestClean()
+	if ns.UI and ns.UI.toggleQuestClean then ns.UI.toggleQuestClean() end
 end
 
 function BagForever_OnAddonCompartmentClick(_, button)

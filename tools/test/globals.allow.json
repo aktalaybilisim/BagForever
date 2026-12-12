@@ -6,6 +6,7 @@
   "BagForever_ToggleSearch",
   "BagForever_SortBags",
   "BagForever_DeleteCheapJunk",
+  "BagForever_ToggleQuestClean",
   "BagForever_OnAddonCompartmentClick",
   "WOW_PROJECT_ID",
   "BACKPACK_CONTAINER",
@@ -115,5 +116,15 @@
   "GetRepairAllCost",
   "RepairAllItems",
   "GetMinimapShape",
-  "UIErrorsFrame"
+  "UIErrorsFrame",
+  "C_QuestLog",
+  "IsQuestFlaggedCompleted",
+  "GetQuestLogIndexByID",
+  "GetNumQuestLogEntries",
+  "GetQuestLogTitle",
+  "GetNumQuestLeaderBoards",
+  "GetQuestLogLeaderBoard",
+  "GetQuestLogSpecialItemInfo",
+  "ITEM_STARTS_QUEST",
+  "GetItemSpell"
 ]

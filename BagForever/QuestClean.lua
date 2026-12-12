@@ -1,0 +1,742 @@
+local ADDON, ns = ...
+local L = ns.L
+local P = ns.Parser
+local Store = ns.Store
+
+-- 3-layer completed / abandoned quest item detector and hardware-safe 1-click deletion.
+-- Works standalone on WoW Forever (1.60.x) & Classic Era (1.15.x), and automatically enriches
+-- item-to-quest resolution when QuestieDB / Questie is installed (zero required dependencies).
+local QuestClean = {}
+ns.QuestClean = QuestClean
+
+local db
+local snapshot = nil
+local slotCache = {}
+local tooltipStarterCache = {}
+local questieAdapter = nil -- nil = unchecked, false = unavailable, table = adapter
+
+local QUEST_FLAGS_DAILY = 0x1000
+local QUEST_FLAGS_WEEKLY = 0x8000
+local QUEST_FLAGS_MONTHLY = 0x2000000
+
+-- Iconic permanent/reusable Quest-class items in Classic / Forever that players keep even after completing their quests.
+local PERMANENT_QUEST_ITEMS = {
+	[5396]  = true, -- Key to Searing Gorge
+	[5462]  = true, -- Dartol's Rod of Transformation
+	[6893]  = true, -- Workshop Key (Gnomeregan)
+	[7146]  = true, -- The Scarlet Key
+	[9173]  = true, -- Goblin Transponder (Booty Bay -> Gnomeregan teleporter)
+	[9240]  = true, -- Mallet of Zul'Farrak
+	[10699] = true, -- Yeh'kinya's Bramble
+	[11000] = true, -- Shadowforge Key (BRD)
+	[11140] = true, -- Prison Cell Key (BRD)
+	[11197] = true, -- Dark Keeper Key (BRD)
+	[11511] = true, -- Cenarion Beacon (Felwood)
+	[12344] = true, -- Seal of Ascension (UBRS)
+	[12382] = true, -- Key to the City (Stratholme)
+	[12846] = true, -- Argent Dawn Commission
+	[13209] = true, -- Seal of the Dawn
+	[13289] = true, -- Egan's Blaster
+	[13544] = true, -- Spectral Essence (Scholomance)
+	[13704] = true, -- Skeleton Key (Scholomance)
+	[13873] = true, -- Viewing Room Key (Scholomance)
+	[16309] = true, -- Drakefire Amulet (Onyxia)
+	[17191] = true, -- Scepter of Celebras (Maraudon)
+	[17333] = true, -- Aqual Quintessence (Molten Core)
+	[18249] = true, -- Crescent Key (Dire Maul)
+	[18250] = true, -- Gordok Shackle Key
+	[18258] = true, -- Gordok Courtyard Key
+	[18266] = true, -- Gordok Inner Door Key
+	[18268] = true, -- Gordok Shackle Key (alt)
+	[18563] = true, -- Bindings of the Windseeker (Left)
+	[18564] = true, -- Bindings of the Windseeker (Right)
+	[18608] = true, -- Benediction quest item
+	[18609] = true, -- Anathema quest item
+	[18703] = true, -- Ancient Petrified Leaf
+	[19812] = true, -- Rune of the Dawn
+	[21761] = true, -- Scarab Coffer Key
+	[21762] = true, -- Greater Scarab Coffer Key
+	[21986] = true, -- Banner of Provocation
+	[22057] = true, -- Brazier of Invocation
+	[22754] = true, -- Eternal Quintessence
+}
+
+local SAFE_UTILITY_KEYWORDS = {
+	"transponder", "teleporter", "scepter", "mallet", "quintessence",
+	"beacon", "commission", "insignia", "amulet", " key", "anahtar",
+}
+
+local function isSecret(v)
+	return issecretvalue and issecretvalue(v)
+end
+
+local function inCombat()
+	return InCombatLockdown and InCombatLockdown()
+end
+
+local function hasSafeUtilityKeyword(name)
+	if type(name) ~= "string" or name == "" then return false end
+	local f = " " .. P.foldText(name)
+	for i = 1, #SAFE_UTILITY_KEYWORDS do
+		if f:find(SAFE_UTILITY_KEYWORDS[i], 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function hasUseSpell(itemID, link)
+	local fn = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+	if not fn then return false end
+	local ok, spellName, spellID = pcall(fn, link or itemID)
+	if ok and not isSecret(spellName) and (spellName ~= nil or (type(spellID) == "number" and spellID > 0)) then
+		return true
+	end
+	return false
+end
+
+local function hasBit(val, mask)
+	if type(val) ~= "number" or type(mask) ~= "number" or val <= 0 or mask <= 0 then return false end
+	if bit and bit.band then
+		return bit.band(val, mask) ~= 0
+	end
+	return math.floor(val / mask) % 2 == 1
+end
+
+function QuestClean.init(savedDb)
+	db = savedDb
+	if db and type(db.questKeepItems) ~= "table" then
+		db.questKeepItems = {}
+	end
+end
+
+function QuestClean.invalidate()
+	snapshot = nil
+	wipe(slotCache)
+end
+
+-- Optional zero-dependency QuestieDB / Questie bridge (never warns or errors when absent).
+local function getQuestieAdapter()
+	if questieAdapter ~= nil then return questieAdapter end
+
+	local getLib = _G and _G.GetLibQuestieDB
+	if type(getLib) == "function" then
+		local silent = function() end
+		for _, contract in ipairs({ 6, 5 }) do
+			local ok, lib = pcall(getLib, contract, ADDON, silent)
+			if ok and type(lib) == "table" and lib.Item and lib.Item.Get and lib.Quest and lib.Quest.Get then
+				questieAdapter = {
+					itemGet = function(id, key)
+						local okI, v = pcall(lib.Item.Get, id, key)
+						return okI and v or nil
+					end,
+					questGet = function(qid, key)
+						local okQ, v = pcall(lib.Quest.Get, qid, key)
+						return okQ and v or nil
+					end,
+				}
+				return questieAdapter
+			end
+		end
+	end
+
+	local loader = _G and _G.QuestieLoader
+	if type(loader) == "table" and type(loader.ImportModule) == "function" then
+		local ok, qdb = pcall(loader.ImportModule, loader, "QuestieDB")
+		if ok and type(qdb) == "table" and type(qdb.QueryItemSingle) == "function" and type(qdb.QueryQuestSingle) == "function" then
+			questieAdapter = {
+				itemGet = function(id, key)
+					local okI, v = pcall(qdb.QueryItemSingle, id, key)
+					return okI and v or nil
+				end,
+				questGet = function(qid, key)
+					local okQ, v = pcall(qdb.QueryQuestSingle, qid, key)
+					return okQ and v or nil
+				end,
+			}
+			return questieAdapter
+		end
+	end
+
+	questieAdapter = false
+	return false
+end
+
+-- Allow tests to reset cached adapter when mocking QuestieDB.
+function QuestClean.resetAdapters()
+	questieAdapter = nil
+	wipe(tooltipStarterCache)
+	QuestClean.invalidate()
+end
+
+local function isQuestCompleted(questID)
+	if type(questID) ~= "number" or questID <= 0 then return false end
+	if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+		local ok, v = pcall(C_QuestLog.IsQuestFlaggedCompleted, questID)
+		if ok and not isSecret(v) then return v == true end
+	end
+	if IsQuestFlaggedCompleted then
+		local ok, v = pcall(IsQuestFlaggedCompleted, questID)
+		if ok and not isSecret(v) then return v == true end
+	end
+	return false
+end
+
+local function isQuestInLog(questID, snap)
+	if type(questID) ~= "number" or questID <= 0 then return false end
+	if snap and snap.activeQuestIDs[questID] then return true end
+	if C_QuestLog and C_QuestLog.IsOnQuest then
+		local ok, v = pcall(C_QuestLog.IsOnQuest, questID)
+		if ok and not isSecret(v) and v == true then return true end
+	end
+	if C_QuestLog and C_QuestLog.GetLogIndexForQuestID then
+		local ok, idx = pcall(C_QuestLog.GetLogIndexForQuestID, questID)
+		if ok and not isSecret(idx) and type(idx) == "number" and idx > 0 then return true end
+	end
+	if GetQuestLogIndexByID then
+		local ok, idx = pcall(GetQuestLogIndexByID, questID)
+		if ok and not isSecret(idx) and type(idx) == "number" and idx > 0 then return true end
+	end
+	return false
+end
+
+local function isQuestRepeatable(questID, qAdapter)
+	if type(questID) ~= "number" or questID <= 0 then return false end
+	if C_QuestLog and C_QuestLog.IsRepeatableQuest then
+		local ok, v = pcall(C_QuestLog.IsRepeatableQuest, questID)
+		if ok and not isSecret(v) and v == true then return true end
+	end
+	if qAdapter and qAdapter.questGet then
+		local sFlags = qAdapter.questGet(questID, "specialFlags")
+		if type(sFlags) == "number" and hasBit(sFlags, 1) then return true end
+		local qFlags = qAdapter.questGet(questID, "questFlags")
+		if type(qFlags) == "number" then
+			if hasBit(qFlags, QUEST_FLAGS_DAILY) or hasBit(qFlags, QUEST_FLAGS_WEEKLY) or hasBit(qFlags, QUEST_FLAGS_MONTHLY) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function getQuestTitle(questID, qAdapter, snap)
+	if type(questID) ~= "number" or questID <= 0 then return nil end
+	if snap and snap.activeQuestIDs[questID] and snap.activeQuestIDs[questID] ~= true then
+		return snap.activeQuestIDs[questID]
+	end
+	if C_QuestLog and C_QuestLog.GetTitleForQuestID then
+		local ok, t = pcall(C_QuestLog.GetTitleForQuestID, questID)
+		if ok and not isSecret(t) and type(t) == "string" and t ~= "" then return t end
+	end
+	if qAdapter and qAdapter.questGet then
+		local t = qAdapter.questGet(questID, "name")
+		if type(t) == "string" and t ~= "" then return t end
+	end
+	return nil
+end
+
+local function buildQuestLogSnapshot()
+	if snapshot then return snapshot end
+	local snap = {
+		activeQuestIDs = {},
+		specialItemIDs = {},
+		objectiveTexts = {},
+		titleTexts = {},
+	}
+
+	local numEntries = 0
+	if C_QuestLog and C_QuestLog.GetNumQuestLogEntries then
+		local ok, n = pcall(C_QuestLog.GetNumQuestLogEntries)
+		if ok and not isSecret(n) and type(n) == "number" then numEntries = n end
+	elseif GetNumQuestLogEntries then
+		local ok, n = pcall(GetNumQuestLogEntries)
+		if ok and not isSecret(n) and type(n) == "number" then numEntries = n end
+	end
+
+	for i = 1, numEntries do
+		local title, isHeader, qid
+		if C_QuestLog and C_QuestLog.GetInfo then
+			local ok, info = pcall(C_QuestLog.GetInfo, i)
+			if ok and type(info) == "table" and not isSecret(info.questID) then
+				title = (not isSecret(info.title)) and info.title or nil
+				isHeader = info.isHeader
+				qid = tonumber(info.questID)
+			end
+		elseif GetQuestLogTitle then
+			local ok, t, _, _, hdr, _, _, _, id = pcall(GetQuestLogTitle, i)
+			if ok and not isSecret(t) then
+				title = t
+				isHeader = hdr
+				qid = (not isSecret(id)) and tonumber(id) or nil
+			end
+		end
+
+		if not isHeader then
+			if qid and qid > 0 then
+				snap.activeQuestIDs[qid] = title or true
+			end
+			if type(title) == "string" and title ~= "" then
+				snap.titleTexts[#snap.titleTexts + 1] = P.foldText(title)
+			end
+
+			local gotObjs = false
+			if qid and qid > 0 and C_QuestLog and C_QuestLog.GetQuestObjectives then
+				local okO, objs = pcall(C_QuestLog.GetQuestObjectives, qid)
+				if okO and type(objs) == "table" then
+					gotObjs = true
+					for j = 1, #objs do
+						local o = objs[j]
+						if type(o) == "table" and type(o.text) == "string" and not isSecret(o.text) and o.text ~= "" then
+							snap.objectiveTexts[#snap.objectiveTexts + 1] = P.foldText(o.text)
+						end
+					end
+				end
+			end
+			if not gotObjs and GetNumQuestLeaderBoards and GetQuestLogLeaderBoard then
+				local okN, nObj = pcall(GetNumQuestLeaderBoards, i)
+				if okN and not isSecret(nObj) and type(nObj) == "number" then
+					for j = 1, nObj do
+						local okL, desc = pcall(GetQuestLogLeaderBoard, j, i)
+						if okL and not isSecret(desc) and type(desc) == "string" and desc ~= "" then
+							snap.objectiveTexts[#snap.objectiveTexts + 1] = P.foldText(desc)
+						end
+					end
+				end
+			end
+
+			if GetQuestLogSpecialItemInfo then
+				local okS, link = pcall(GetQuestLogSpecialItemInfo, i)
+				if okS and not isSecret(link) and type(link) == "string" then
+					local sid = P.parseItemLink(link)
+					if sid then snap.specialItemIDs[sid] = qid or true end
+				end
+			end
+		end
+	end
+
+	snapshot = snap
+	return snap
+end
+
+-- Simple singular/plural stem matching so "Zhevra Hoof" matches "Zhevra Hooves: 2/4" and "Goretusk Snout" matches "Goretusk Snouts: 3/8".
+local function matchesActiveObjective(itemName, snap)
+	if type(itemName) ~= "string" or itemName == "" or not snap then return false end
+	local folded = P.foldText(itemName)
+	if #folded < 3 then return false end
+
+	-- Build candidate stems: full name, trimmed plural/singular forms for the final word.
+	local stems = { folded }
+	local base = folded:gsub("s$", "")
+	if #base >= 4 and base ~= folded then stems[#stems + 1] = base end
+	if folded:match("f$") and #folded >= 4 then
+		stems[#stems + 1] = folded:sub(1, -2) .. "ves"
+	elseif folded:match("fe$") and #folded >= 5 then
+		stems[#stems + 1] = folded:sub(1, -3) .. "ves"
+	elseif folded:match("y$") and #folded >= 4 then
+		stems[#stems + 1] = folded:sub(1, -2) .. "ies"
+	end
+
+	for i = 1, #snap.objectiveTexts do
+		local line = snap.objectiveTexts[i]
+		for j = 1, #stems do
+			if line:find(stems[j], 1, true) then
+				return true
+			end
+		end
+	end
+	for i = 1, #snap.titleTexts do
+		local title = snap.titleTexts[i]
+		if title:find(folded, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function isTooltipStarter(bag, slot, itemID)
+	if itemID and tooltipStarterCache[itemID] ~= nil then
+		return tooltipStarterCache[itemID]
+	end
+	if not (C_TooltipInfo and C_TooltipInfo.GetBagItem) then return false end
+	local ok, tipData = pcall(C_TooltipInfo.GetBagItem, bag, slot)
+	if not ok or type(tipData) ~= "table" or type(tipData.lines) ~= "table" then return false end
+
+	local needle1 = (type(ITEM_STARTS_QUEST) == "string" and ITEM_STARTS_QUEST ~= "") and P.foldText(ITEM_STARTS_QUEST) or nil
+	local needle2 = "this item begins a quest"
+	local found = false
+	for i = 1, #tipData.lines do
+		local line = tipData.lines[i]
+		local txt = type(line) == "table" and not isSecret(line.leftText) and line.leftText or nil
+		if type(txt) == "string" and txt ~= "" then
+			local f = P.foldText(txt)
+			if (needle1 and f:find(needle1, 1, true)) or f:find(needle2, 1, true) then
+				found = true
+				break
+			end
+		end
+	end
+	if itemID then tooltipStarterCache[itemID] = found end
+	return found
+end
+
+function QuestClean.isKept(itemID)
+	itemID = tonumber(itemID)
+	if not itemID then return false end
+	if PERMANENT_QUEST_ITEMS[itemID] then return true end
+	return db and type(db.questKeepItems) == "table" and db.questKeepItems[itemID] == true
+end
+
+function QuestClean.keepItem(itemID)
+	itemID = tonumber(itemID)
+	if not itemID or not db then return end
+	if type(db.questKeepItems) ~= "table" then db.questKeepItems = {} end
+	db.questKeepItems[itemID] = true
+	QuestClean.invalidate()
+end
+
+function QuestClean.keptCount()
+	if not db or type(db.questKeepItems) ~= "table" then return 0 end
+	local n = 0
+	for _ in pairs(db.questKeepItems) do n = n + 1 end
+	return n
+end
+
+function QuestClean.resetKept()
+	if not db then return end
+	db.questKeepItems = {}
+	QuestClean.invalidate()
+end
+
+local function makeResult(status, stale, certain, qid, qName, rTr, rEn)
+	return {
+		status = status,
+		stale = stale and true or false,
+		certain = certain and true or false,
+		questID = qid,
+		questName = qName,
+		reasonTr = rTr,
+		reasonEn = rEn,
+	}
+end
+
+-- Core 3-layer analyzer for a single live container slot.
+-- Returns nil for non-quest items, or a status record for quest items.
+function QuestClean.analyzeSlot(bag, slot, info, isLive)
+	if not isLive or not info or not info.itemID then return nil end
+
+	local itemID = tonumber(info.itemID)
+	if not itemID or itemID <= 0 then return nil end
+
+	local cacheKey = tostring(bag) .. ":" .. tostring(slot) .. ":" .. tostring(itemID)
+	if slotCache[cacheKey] ~= nil then
+		return slotCache[cacheKey] or nil
+	end
+
+	-- Query native Blizzard container quest info first.
+	local isQuestItem, nativeQuestID, nativeActive = false, nil, false
+	local qFn = (C_Container and C_Container.GetContainerItemQuestInfo) or GetContainerItemQuestInfo
+	if qFn then
+		local ok, a, b, c = pcall(qFn, bag, slot)
+		if ok and not isSecret(a) then
+			if type(a) == "table" then
+				isQuestItem = a.isQuestItem and true or false
+				local q = (not isSecret(a.questID)) and tonumber(a.questID) or nil
+				if q and q > 0 then nativeQuestID = q end
+				nativeActive = (not isSecret(a.isActive)) and (a.isActive == true) or false
+			else
+				isQuestItem = a and true or false
+				local q = (not isSecret(b)) and tonumber(b) or nil
+				if q and q > 0 then nativeQuestID = q end
+				nativeActive = (not isSecret(c)) and (c == true) or false
+			end
+		end
+	end
+
+	local isQuestClass = (info.classID == 12) or (info.type == "Quest")
+	if not (isQuestItem or nativeQuestID or isQuestClass) then
+		slotCache[cacheKey] = false
+		return nil
+	end
+
+	-- Never flag keys, Epic/Legendary quest items, or permanently kept / user-protected quest tools.
+	if info.classID == 13 or ns.isKeyBag(bag, 0) or (tonumber(info.quality) or 1) >= 4 then
+		local res = makeResult("permanent", false, true, nativeQuestID, nil, nil, nil)
+		slotCache[cacheKey] = res
+		return res
+	end
+
+	local snap = buildQuestLogSnapshot()
+	local qAdapter = getQuestieAdapter()
+
+	if QuestClean.isKept(itemID) then
+		local qn = nativeQuestID and getQuestTitle(nativeQuestID, qAdapter, snap) or nil
+		local res = makeResult("permanent", false, true, nativeQuestID, qn, nil, nil)
+		slotCache[cacheKey] = res
+		return res
+	end
+
+	-- Layer 1: Native questID from GetContainerItemQuestInfo.
+	if nativeQuestID then
+		local qn = getQuestTitle(nativeQuestID, qAdapter, snap)
+		if nativeActive or isQuestInLog(nativeQuestID, snap) then
+			local res = makeResult("active", false, true, nativeQuestID, qn, nil, nil)
+			slotCache[cacheKey] = res
+			return res
+		end
+		if isQuestRepeatable(nativeQuestID, qAdapter) then
+			local res = makeResult("repeatable", false, true, nativeQuestID, qn, nil, nil)
+			slotCache[cacheKey] = res
+			return res
+		end
+		if isQuestCompleted(nativeQuestID) then
+			local res = makeResult("completed", true, true, nativeQuestID, qn,
+				"Görev tamamlandı", "Quest completed")
+			slotCache[cacheKey] = res
+			return res
+		end
+		-- Quest starter whose quest is neither active nor completed -> unread starter ("!").
+		local res = makeResult("starter", false, true, nativeQuestID, qn, nil, nil)
+		slotCache[cacheKey] = res
+		return res
+	end
+
+	-- Layer 2: Optional QuestieDB / Questie lookup (startQuest + relatedQuests).
+	if qAdapter then
+		local startQ = tonumber(qAdapter.itemGet(itemID, "startQuest"))
+		if startQ and startQ > 0 then
+			local qn = getQuestTitle(startQ, qAdapter, snap)
+			if isQuestInLog(startQ, snap) then
+				local res = makeResult("active", false, true, startQ, qn, nil, nil)
+				slotCache[cacheKey] = res
+				return res
+			end
+			if isQuestRepeatable(startQ, qAdapter) then
+				local res = makeResult("repeatable", false, true, startQ, qn, nil, nil)
+				slotCache[cacheKey] = res
+				return res
+			end
+			if isQuestCompleted(startQ) then
+				local res = makeResult("completed", true, true, startQ, qn,
+					"Görev tamamlandı", "Quest completed")
+				slotCache[cacheKey] = res
+				return res
+			end
+			local res = makeResult("starter", false, true, startQ, qn, nil, nil)
+			slotCache[cacheKey] = res
+			return res
+		end
+
+		local related = qAdapter.itemGet(itemID, "relatedQuests")
+		local rewards = qAdapter.itemGet(itemID, "questRewards")
+		local isReward = type(rewards) == "table" and #rewards > 0
+		-- Quest reward items with no turn-in relatedQuests (e.g. Goblin Transponder, Cenarion Beacon,
+		-- Scepter of Celebras, custom Forever utility rewards) are permanent rewards and must NEVER be flagged stale.
+		if isReward and (type(related) ~= "table" or #related == 0) then
+			local res = makeResult("permanent", false, true, tonumber(rewards[1]), nil, nil, nil)
+			slotCache[cacheKey] = res
+			return res
+		end
+		if type(related) == "table" and #related > 0 then
+			local anyRepeatable = false
+			local allCompleted = true
+			local firstQID = nil
+			for i = 1, #related do
+				local rq = tonumber(related[i])
+				if rq and rq > 0 then
+					if not firstQID then firstQID = rq end
+					if isQuestInLog(rq, snap) then
+						local res = makeResult("active", false, true, rq, getQuestTitle(rq, qAdapter, snap), nil, nil)
+						slotCache[cacheKey] = res
+						return res
+					end
+					if isQuestRepeatable(rq, qAdapter) then
+						anyRepeatable = true
+					end
+					if not isQuestCompleted(rq) then
+						allCompleted = false
+					end
+				end
+			end
+			if firstQID then
+				local qn = getQuestTitle(firstQID, qAdapter, snap)
+				if anyRepeatable then
+					local res = makeResult("repeatable", false, true, firstQID, qn, nil, nil)
+					slotCache[cacheKey] = res
+					return res
+				end
+				-- A quest-rewarded utility/usable tool (or item rewarded by a completed quest for an upcoming chain step) is kept safe.
+				if isReward and (not allCompleted or hasUseSpell(itemID, info.link)) then
+					local res = makeResult("permanent", false, true, firstQID, qn, nil, nil)
+					slotCache[cacheKey] = res
+					return res
+				end
+				if allCompleted then
+					local res = makeResult("completed", true, true, firstQID, qn,
+						"Görev tamamlandı", "Quest completed")
+					slotCache[cacheKey] = res
+					return res
+				end
+				-- Double-check active objectives in case a custom Forever quest also requires this item.
+				if snap.specialItemIDs[itemID] or matchesActiveObjective(info.name, snap) then
+					local res = makeResult("active", false, true, firstQID, qn, nil, nil)
+					slotCache[cacheKey] = res
+					return res
+				end
+				local res = makeResult("abandoned", true, true, firstQID, qn,
+					"Aktif görev günlüğünde yok", "Not in active quest log")
+				slotCache[cacheKey] = res
+				return res
+			end
+		end
+	end
+
+	-- Layer 3: Pure native fallback (tooltip starter check + active quest log objective & special-item scan).
+	if isTooltipStarter(bag, slot, itemID) then
+		local res = makeResult("starter", false, true, nil, nil, nil, nil)
+		slotCache[cacheKey] = res
+		return res
+	end
+	-- Protect usable tools, teleporters/keys by name, and Rare+ unknown Quest items when no quest mapping exists.
+	if (tonumber(info.quality) or 1) >= 3 or hasUseSpell(itemID, info.link) or hasSafeUtilityKeyword(info.name) then
+		local res = makeResult("permanent", false, false, nil, nil, nil, nil)
+		slotCache[cacheKey] = res
+		return res
+	end
+	if snap.specialItemIDs[itemID] or matchesActiveObjective(info.name, snap) then
+		local res = makeResult("active", false, false, nil, nil, nil, nil)
+		slotCache[cacheKey] = res
+		return res
+	end
+
+	local res = makeResult("unmatched", true, false, nil, nil,
+		"Aktif görevlerle eşleşmedi (kontrol edin)", "Not matched in active quests (verify)")
+	slotCache[cacheKey] = res
+	return res
+end
+
+-- List all stale quest items currently in the player's bags (never includes bank, keyring, active quests, or unread starters).
+function QuestClean.listStaleItems()
+	local list = {}
+	local bags = ns.getInventoryBags(false)
+	local realm, charKey = Store.current()
+	for i = 1, #bags do
+		local bag = bags[i]
+		local size = Store.getBagNumSlots(bag)
+		for slot = 1, size do
+			local info = Store.getSlotInfo(realm, charKey, false, bag, slot)
+			if info and info.itemID and not info.isLocked and info.questStale then
+				list[#list + 1] = {
+					bag = bag,
+					slot = slot,
+					itemID = info.itemID,
+					name = info.name or ("Item #" .. tostring(info.itemID)),
+					link = info.link,
+					icon = info.icon,
+					count = info.count or 1,
+					quality = info.quality or 1,
+					status = info.questStatus,
+					certain = info.questCertain and true or false,
+					questID = info.questID,
+					questName = info.questName,
+					reasonTr = info.questReasonTr,
+					reasonEn = info.questReasonEn,
+				}
+			end
+		end
+	end
+
+	local rank = { completed = 1, abandoned = 2, unmatched = 3 }
+	table.sort(list, function(a, b)
+		local ra, rb = rank[a.status] or 9, rank[b.status] or 9
+		if ra ~= rb then return ra < rb end
+		return (a.name or "") < (b.name or "")
+	end)
+	return list
+end
+
+-- Quick lookup for tooltip annotation when hovering an item that sits in the player's bags.
+function QuestClean.getStaleInfoForItem(itemID)
+	itemID = tonumber(itemID)
+	if not itemID or itemID <= 0 then return nil end
+	local bags = ns.getInventoryBags(false)
+	local realm, charKey = Store.current()
+	for i = 1, #bags do
+		local bag = bags[i]
+		local size = Store.getBagNumSlots(bag)
+		for slot = 1, size do
+			local liveID = Store.getLiveContainerItem(bag, slot)
+			if liveID and tonumber(liveID) == itemID then
+				local info = Store.getSlotInfo(realm, charKey, false, bag, slot)
+				if info and info.questStale then
+					return {
+						status = info.questStatus,
+						certain = info.questCertain,
+						questID = info.questID,
+						questName = info.questName,
+						reasonTr = info.questReasonTr,
+						reasonEn = info.questReasonEn,
+					}
+				end
+				return nil
+			end
+		end
+	end
+	return nil
+end
+
+-- Hardware-safe single-item delete (1 physical click = 1 PickupContainerItem + DeleteCursorItem).
+-- Re-verifies exact itemID and stale status right before deleting so it can never delete the wrong slot.
+function QuestClean.deleteSlot(bag, slot, expectedItemID)
+	if inCombat() then
+		if ns.Print then ns.Print(L("Savaş sırasında eşya silinemez.", "Cannot delete items during combat.")) end
+		return false
+	end
+	if CursorHasItem and CursorHasItem() then
+		if ns.Print then ns.Print(L("Önce imleçteki eşyayı bırakın.", "Drop the item on your cursor first.")) end
+		return false
+	end
+	if not DeleteCursorItem then return false end
+
+	expectedItemID = tonumber(expectedItemID)
+	if not expectedItemID then return false end
+
+	QuestClean.invalidate()
+	local realm, charKey = Store.current()
+	local info = Store.getSlotInfo(realm, charKey, false, bag, slot)
+	if not info or tonumber(info.itemID) ~= expectedItemID or info.isLocked then
+		if ns.Print then ns.Print(L("Eşya artık bu slotta değil; liste yenilendi.", "Item is no longer in that slot; list refreshed.")) end
+		return false
+	end
+	if not info.questStale then
+		if ns.Print then ns.Print(L("Bu eşya artık aktif veya korunan bir görev eşyası; silinmedi.", "This item is now active or protected; not deleted.")) end
+		return false
+	end
+
+	local pickup = (C_Container and C_Container.PickupContainerItem) or PickupContainerItem
+	if not pickup then return false end
+	pcall(pickup, bag, slot)
+
+	local held = CursorHasItem and CursorHasItem()
+	if held and GetCursorInfo then
+		local okC, kind, cursorID = pcall(GetCursorInfo)
+		if not okC or kind ~= "item" or tonumber(cursorID) ~= expectedItemID then held = false end
+	end
+	if not held then
+		if CursorHasItem and CursorHasItem() and ClearCursor then pcall(ClearCursor) end
+		return false
+	end
+
+	local ok = pcall(DeleteCursorItem)
+	if ok then
+		if ns.Core and ns.Core.log then
+			ns.Core.log("QuestClean.delete: " .. tostring(info.name) .. " (#" .. tostring(expectedItemID) .. ", " .. tostring(info.questStatus) .. ")")
+		end
+		if ns.Print then
+			ns.Print(string.format(L("Eski görev eşyası silindi: %s", "Deleted stale quest item: %s"),
+				info.link or info.name or ("Item #" .. tostring(expectedItemID))))
+		end
+		QuestClean.invalidate()
+		return true
+	end
+	return false
+end

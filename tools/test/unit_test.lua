@@ -142,6 +142,14 @@ case(P.matchesQuery("junk <50c", "Ruined Pelt", 2934, "Junk", grayJunk), true, "
 case(P.matchesQuery(">1g", "Spire of Hakkar", 10844, "Weapon", bopStaff), true, "matchesQuery '>1g' matches 2g 50s staff")
 case(P.matchesQuery(">1g", "Emerald Blade", 5001, "Weapon", boeSword), false, "matchesQuery '>1g' rejects 85s sword")
 case(P.matchesQuery("!cop", "Ruined Pelt", 2934, "Junk", grayJunk), false, "matchesQuery '!cop' excludes Turkish junk")
+local staleDone = { quality = 1, classID = 12, isQuest = true, questStale = true, questStatus = "completed", sellPrice = 0, count = 1 }
+local staleOrphan = { quality = 1, classID = 12, isQuest = true, questStale = true, questStatus = "abandoned", sellPrice = 0, count = 1 }
+local activeQuest = { quality = 1, classID = 12, isQuest = true, questStale = false, questStatus = "active", sellPrice = 0, count = 1 }
+case(P.matchesQuery("oldquest", "Old Relic", 9001, "Quest", staleDone), true, "matchesQuery 'oldquest' matches completed stale quest item")
+case(P.matchesQuery("eskigorev", "Old Relic", 9002, "Quest", staleOrphan), true, "matchesQuery Turkish 'eskigorev' matches abandoned stale quest item")
+case(P.matchesQuery("donequest", "Old Relic", 9001, "Quest", staleDone), true, "matchesQuery 'donequest' matches completed quest item")
+case(P.matchesQuery("donequest", "Old Relic", 9002, "Quest", staleOrphan), false, "matchesQuery 'donequest' rejects non-completed abandoned item")
+case(P.matchesQuery("oldquest", "Active Relic", 9003, "Quest", activeQuest), false, "matchesQuery 'oldquest' rejects active quest item")
 
 print(bad == 0 and "ALL UNIT CASES PASS" or (bad .. " UNIT CASE(S) FAILED"))
 if bad > 0 then error("unit cases failed") end

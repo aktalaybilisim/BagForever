@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.3.2"
+ns.VERSION = "0.4.0"
 
 -- Game fonts (Friz Quadrata, Arial Narrow) lack ş, ğ, ı, Ş, Ğ, İ and show boxes.
 -- Every displayed string passes through ns.T; ns.realLetters = true keeps native glyphs (/bagf harf).
@@ -300,6 +300,7 @@ ns.DEFAULTS = {
 	showKeyring = false,
 	highlightNewItems = true,
 	showBoEBadge = true,
+	markStaleQuestItems = true,
 	visualSort = true,
 	columns = 10,
 	bankColumns = 12,
@@ -322,6 +323,8 @@ ns.DEFAULTS = {
 	bankPos = nil,
 	searchPos = nil,
 	mailPos = nil,
+	questCleanPos = nil,
+	questKeepItems = {},
 	realms = {},
 	items = {},
 	log = {},
@@ -336,5 +339,6 @@ function ns.setBindingNames()
 	BINDING_NAME_BAGFOREVER_SEARCH = ns.T(ns.L("Tüm karakterlerde eşya ara", "Search items across all characters"))
 	BINDING_NAME_BAGFOREVER_SORT = ns.T(ns.L("Çantayı eşya türüne göre düzenle", "Sort bags by item type"))
 	BINDING_NAME_BAGFOREVER_DELJUNK = ns.T(ns.L("Eşik altındaki ucuz çöpü sil", "Delete cheapest junk below price limit"))
+	BINDING_NAME_BAGFOREVER_QUESTCLEAN = ns.T(ns.L("Eski / tamamlanmış görev eşyalarını temizle", "Open stale quest item cleanup"))
 end
 ns.setBindingNames()

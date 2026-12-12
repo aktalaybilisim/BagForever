@@ -1376,6 +1376,24 @@ function Store.getSlotInfo(realm, charKey, isBank, bag, slot)
 			cached = false,
 		}
 		info.isQuest, info.isStarter = Store.getSlotQuestInfo(bag, slot, info, true)
+		if ns.QuestClean and ns.QuestClean.analyzeSlot then
+			local qa = ns.QuestClean.analyzeSlot(bag, slot, info, true)
+			if qa then
+				info.isQuest = true
+				if qa.status == "starter" then
+					info.isStarter = true
+				elseif qa.stale then
+					info.isStarter = false
+				end
+				info.questStatus = qa.status
+				info.questStale = qa.stale
+				info.questCertain = qa.certain
+				info.questID = qa.questID
+				info.questName = qa.questName
+				info.questReasonTr = qa.reasonTr
+				info.questReasonEn = qa.reasonEn
+			end
+		end
 		return info
 	end
 

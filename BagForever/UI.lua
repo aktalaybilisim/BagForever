@@ -11,7 +11,7 @@ ns.UI = UI
 local db
 local initialized = false
 local viewRealm, viewCharKey
-local bagWin, bankWin, searchWin, mailWin, settingsWin, charMenu, minimapBtn
+local bagWin, bankWin, searchWin, mailWin, questCleanWin, settingsWin, charMenu, minimapBtn
 local dummyBtn
 local searchQuery = ""
 local layoutPendingAfterCombat = false
@@ -385,6 +385,21 @@ local function createSlotButton(proxy, bag, slot)
 	qBang:Hide()
 	btn._questBang = qBang
 
+	-- Stale / completed quest item indicator on ARTWORK (dims cleanly under OVERLAY dimmers).
+	local qStaleMist = btn:CreateTexture(nil, "ARTWORK", nil, 1)
+	qStaleMist:SetPoint("TOPLEFT", 2, -2)
+	qStaleMist:SetPoint("BOTTOMRIGHT", -2, 2)
+	qStaleMist:SetColorTexture(0.95, 0.22, 0.18, 0.22)
+	qStaleMist:Hide()
+	btn._questStaleMist = qStaleMist
+
+	local qStaleBadge = btn:CreateTexture(nil, "ARTWORK", nil, 3)
+	qStaleBadge:SetSize(13, 13)
+	qStaleBadge:SetPoint("TOPLEFT", 1, -1)
+	qStaleBadge:SetTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up")
+	qStaleBadge:Hide()
+	btn._questStaleBadge = qStaleBadge
+
 	-- Subtle warm golden border glow + corner star for newly acquired items (kept on ARTWORK below OVERLAY dimmers).
 	local newGlow = btn:CreateTexture(nil, "ARTWORK", nil, 2)
 	newGlow:SetPoint("TOPLEFT", -2, 2)
@@ -524,9 +539,36 @@ local function updateSlotButton(btn, info, family, query, focusedBag, bagName)
 			end
 		end
 		if btn.IconQuestTexture then btn.IconQuestTexture:Hide() end
-		if btn._questMist then btn._questMist:SetShown(isQuest and not isStarter and matched) end
-		if btn._questGlow then btn._questGlow:SetShown(isQuest and not isStarter and matched) end
-		if btn._questBang then btn._questBang:SetShown(isStarter and matched) end
+		local markStale = matched and (not btn._cached) and (db and db.markStaleQuestItems ~= false) and info.questStale and true or false
+		if btn._questMist then btn._questMist:SetShown(isQuest and not isStarter and not markStale and matched) end
+		if btn._questGlow then btn._questGlow:SetShown(isQuest and not isStarter and not markStale and matched) end
+		if btn._questBang then btn._questBang:SetShown(isStarter and not markStale and matched) end
+		if btn._questStaleMist then
+			if markStale then
+				if info.questStatus == "completed" then
+					btn._questStaleMist:SetColorTexture(0.95, 0.20, 0.18, 0.24)
+				else
+					btn._questStaleMist:SetColorTexture(0.95, 0.56, 0.14, 0.18)
+				end
+				btn._questStaleMist:Show()
+			else
+				btn._questStaleMist:Hide()
+			end
+		end
+		if btn._questStaleBadge then
+			if markStale then
+				if btn._questStaleBadge.SetVertexColor then
+					if info.questStatus == "completed" then
+						btn._questStaleBadge:SetVertexColor(1.0, 0.25, 0.25)
+					else
+						btn._questStaleBadge:SetVertexColor(1.0, 0.68, 0.20)
+					end
+				end
+				btn._questStaleBadge:Show()
+			else
+				btn._questStaleBadge:Hide()
+			end
+		end
 		local showNew = matched and (not btn._cached) and (db and db.highlightNewItems ~= false) and info.isNew and true or false
 		if btn._newGlow then btn._newGlow:SetShown(showNew) end
 		if btn._newSpark then btn._newSpark:SetShown(showNew) end
@@ -564,6 +606,8 @@ local function updateSlotButton(btn, info, family, query, focusedBag, bagName)
 		if btn._questMist then btn._questMist:Hide() end
 		if btn._questGlow then btn._questGlow:Hide() end
 		if btn._questBang then btn._questBang:Hide() end
+		if btn._questStaleMist then btn._questStaleMist:Hide() end
+		if btn._questStaleBadge then btn._questStaleBadge:Hide() end
 		if btn._newGlow then btn._newGlow:Hide() end
 		if btn._newSpark then btn._newSpark:Hide() end
 		if btn._bindTag then btn._bindTag:Hide() end
@@ -893,6 +937,39 @@ local function createContainerWindow(name, isBank, saveKey)
 		end)
 		delJunkBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 		win._delJunkBtn = delJunkBtn
+
+		local questCleanBtn = createButton(bagBar, 82, 20, L("Görev (0)", "Quest (0)"), function()
+			UI.toggleQuestClean()
+		end)
+		questCleanBtn:SetPoint("RIGHT", delJunkBtn, "LEFT", -4, 0)
+		questCleanBtn:SetScript("OnEnter", function(self)
+			if not (GameTooltip and ns.QuestClean and ns.QuestClean.listStaleItems) then return end
+			local list = ns.QuestClean.listStaleItems()
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(ns.T(L("Eski / Tamamlanmış Görev Eşyaları", "Completed & Stale Quest Items")), 1, 0.82, 0)
+			if #list == 0 then
+				GameTooltip:AddLine(ns.T(L("Temizlenecek eski görev eşyası yok.", "No stale quest items found.")), 0.65, 0.65, 0.65)
+			else
+				for i = 1, math.min(#list, 8) do
+					local it = list[i]
+					local tag = it.status == "completed"
+						and ("|cffff5555" .. L("Tamamlandı", "Done") .. "|r")
+						or (it.status == "abandoned"
+							and ("|cffffa033" .. L("Görevde yok", "Not in log") .. "|r")
+							or ("|cffffcc66" .. L("Kontrol et", "Verify") .. "|r"))
+					GameTooltip:AddDoubleLine(ns.T(it.name) .. (it.count > 1 and (" x" .. it.count) or ""), ns.T(tag), 1, 1, 1)
+				end
+				if #list > 8 then
+					GameTooltip:AddLine("... +" .. (#list - 8), 0.7, 0.7, 0.7)
+				end
+				GameTooltip:AddLine(" ")
+				GameTooltip:AddLine(ns.T(L("Temizleme penceresini açmak için tıklayın", "Click to open Quest Cleanup window")), 0.4, 0.95, 0.55)
+			end
+			GameTooltip:Show()
+		end)
+		questCleanBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		questCleanBtn:Hide()
+		win._questCleanBtn = questCleanBtn
 	else
 		local buySlotBtn = createButton(bagBar, 78, 20, L("Slot Al", "Buy Slot"), function()
 			if ns.Core and ns.Core.askBuyBankSlot then
@@ -1327,6 +1404,9 @@ function UI.refreshContainerWindow(win, relayout)
 	local realm, charKey, ch = getViewedChar()
 	local isCurrent = Store.isCurrentChar(realm, charKey)
 	local live = isCurrent and (not win._isBank or Store.atBank)
+	if live and ns.QuestClean and ns.QuestClean.invalidate then
+		ns.QuestClean.invalidate()
+	end
 
 	local baseTitle = win._isBank and L("Banka", "Bank") or "Bag Forever"
 	local who = ch and ns.colorizeClass(ch.name or charKey, ch.class) or charKey
@@ -1790,6 +1870,19 @@ function UI.refreshContainerWindow(win, relayout)
 			end
 		else
 			win._delJunkBtn:Hide()
+		end
+	end
+	if win._questCleanBtn then
+		if live and (db and db.markStaleQuestItems ~= false) and gridW >= 340 and ns.QuestClean and ns.QuestClean.listStaleItems then
+			local stale = ns.QuestClean.listStaleItems()
+			if #stale > 0 then
+				setText(win._questCleanBtn, string.format(L("Görev (%d)", "Quest (%d)"), #stale))
+				win._questCleanBtn:Show()
+			else
+				win._questCleanBtn:Hide()
+			end
+		else
+			win._questCleanBtn:Hide()
 		end
 	end
 
@@ -2297,6 +2390,196 @@ local function buildMailWindow()
 end
 
 -- ---------------------------------------------------------------------------------------------
+-- Stale / Completed Quest Item Cleanup Window (Native Blizzard PortraitFrame, 1 Click = 1 Delete)
+
+local QC_ROWS = 8
+local QC_ROW_H = 40
+
+local function refreshQuestCleanList()
+	if not questCleanWin or not db then return end
+	local items = (ns.QuestClean and ns.QuestClean.listStaleItems) and ns.QuestClean.listStaleItems() or {}
+	questCleanWin._entries = items
+
+	local maxOff = math.max(0, #items - QC_ROWS)
+	local off = math.min(questCleanWin._offset or 0, maxOff)
+	if off < 0 then off = 0 end
+	questCleanWin._offset = off
+
+	local doneCnt, checkCnt = 0, 0
+	for i = 1, #items do
+		if items[i].status == "completed" then doneCnt = doneCnt + 1 else checkCnt = checkCnt + 1 end
+	end
+
+	for i = 1, QC_ROWS do
+		local row = questCleanWin._rows[i]
+		local e = items[off + i]
+		if e then
+			row._entry = e
+			row._icon:SetTexture(e.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+			local _, _, _, hex = ns.qualityColor(e.quality)
+			local cntStr = (e.count and e.count > 1) and (" |cffffd100x" .. tostring(e.count) .. "|r") or ""
+			setText(row._name, "|c" .. hex .. (e.name or "?") .. "|r" .. cntStr)
+
+			local qTitle = e.questName and (" — " .. e.questName) or ""
+			if e.status == "completed" then
+				setText(row._sub, "|cffff5555" .. L("Görev tamamlandı", "Quest completed") .. "|r|cffcccccc" .. qTitle .. "|r")
+			elseif e.status == "abandoned" then
+				setText(row._sub, "|cffffa033" .. L("Aktif görevde yok", "Not in quest log") .. "|r|cffcccccc" .. qTitle .. "|r")
+			else
+				setText(row._sub, "|cffffcc66" .. L("Aktif görevlerle eşleşmedi (kontrol edin)", "Not matched in active quests (verify)") .. "|r")
+			end
+			if row._delBtn then
+				setText(row._delBtn, L("Sil", "Del"))
+			end
+			row:Show()
+		else
+			row._entry = nil
+			row:Hide()
+		end
+	end
+
+	if questCleanWin._emptyHint then
+		questCleanWin._emptyHint:SetShown(#items == 0)
+	end
+	if questCleanWin._status then
+		if #items == 0 then
+			setText(questCleanWin._status, L("Çanta temiz", "Bags clean"))
+		else
+			setText(questCleanWin._status, string.format(L("%d tamamlanmış, %d kontrol edilecek", "%d completed, %d to check"), doneCnt, checkCnt))
+		end
+	end
+	if questCleanWin._resetKeptBtn then
+		local kept = (ns.QuestClean and ns.QuestClean.keptCount) and ns.QuestClean.keptCount() or 0
+		if kept > 0 then
+			setText(questCleanWin._resetKeptBtn, string.format(L("Saklananı Sıfırla (%d)", "Reset Kept (%d)"), kept))
+			questCleanWin._resetKeptBtn:Show()
+		else
+			questCleanWin._resetKeptBtn:Hide()
+		end
+	end
+end
+
+local function buildQuestCleanWindow()
+	questCleanWin = createBlizzardWindow("BagForeverQuestCleanFrame", 460, 446, "questCleanPos")
+	questCleanWin._rows = {}
+	questCleanWin._entries = {}
+	questCleanWin._offset = 0
+	setWindowTitle(questCleanWin, "Bag Forever - " .. L("Eski Görev Eşyaları", "Stale Quest Items"))
+
+	local infoBar = questCleanWin:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	infoBar:SetPoint("TOPLEFT", 64, -30)
+	infoBar:SetPoint("TOPRIGHT", -14, -30)
+	infoBar:SetJustifyH("LEFT")
+	setText(infoBar, "|cffbbbbbb" .. L("Sil'e basınca onay penceresi açılır. Görev ödülleri ve kalıcı araçlar korunur.",
+		"Clicking Delete opens a confirmation dialog. Rewards & permanent tools are protected.") .. "|r")
+
+	local inset = createInset(questCleanWin)
+	inset:SetPoint("TOPLEFT", 10, -58)
+	inset:SetPoint("BOTTOMRIGHT", -10, 34)
+	inset:EnableMouseWheel(true)
+	inset:SetScript("OnMouseWheel", function(_, delta)
+		local maxOff = math.max(0, #(questCleanWin._entries or {}) - QC_ROWS)
+		questCleanWin._offset = math.max(0, math.min(maxOff, (questCleanWin._offset or 0) - delta))
+		refreshQuestCleanList()
+	end)
+
+	local emptyHint = inset:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+	emptyHint:SetPoint("CENTER", 0, 0)
+	emptyHint:SetWidth(360)
+	emptyHint:SetJustifyH("CENTER")
+	setText(emptyHint, L("Çantada tamamlanmış veya eski görev eşyası bulunamadı.",
+		"No completed or stale quest items found in your bags."))
+	emptyHint:Hide()
+	questCleanWin._emptyHint = emptyHint
+
+	for i = 1, QC_ROWS do
+		local row = CreateFrame("Button", nil, inset)
+		row:SetHeight(QC_ROW_H - 2)
+		row:SetPoint("TOPLEFT", 6, -6 - (i - 1) * QC_ROW_H)
+		row:SetPoint("TOPRIGHT", -6, -6 - (i - 1) * QC_ROW_H)
+
+		local bg = row:CreateTexture(nil, "BACKGROUND")
+		bg:SetAllPoints()
+		bg:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0.015)
+		row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+
+		local icon = row:CreateTexture(nil, "ARTWORK")
+		icon:SetSize(30, 30)
+		icon:SetPoint("LEFT", 4, 0)
+
+		local delBtn = createButton(row, 52, 20, L("Sil", "Del"), function()
+			local e = row._entry
+			if e and ns.Core and ns.Core.askDeleteQuestItem then
+				ns.Core.askDeleteQuestItem(e)
+			end
+		end)
+		delBtn:SetPoint("RIGHT", -4, 0)
+
+		local keepBtn = createButton(row, 54, 20, L("Sakla", "Keep"), function()
+			local e = row._entry
+			if e and ns.QuestClean and ns.QuestClean.keepItem then
+				ns.QuestClean.keepItem(e.itemID)
+				refreshQuestCleanList()
+				UI.refreshBags(false)
+			end
+		end)
+		keepBtn:SetPoint("RIGHT", delBtn, "LEFT", -4, 0)
+
+		local nameFs = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		nameFs:SetPoint("TOPLEFT", icon, "TOPRIGHT", 8, -3)
+		nameFs:SetPoint("RIGHT", keepBtn, "LEFT", -6, 0)
+		nameFs:SetJustifyH("LEFT")
+
+		local subFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		subFs:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT", 8, 3)
+		subFs:SetPoint("RIGHT", keepBtn, "LEFT", -6, 0)
+		subFs:SetJustifyH("LEFT")
+
+		row._icon, row._name, row._sub, row._delBtn, row._keepBtn = icon, nameFs, subFs, delBtn, keepBtn
+
+		row:SetScript("OnEnter", function(self)
+			local e = self._entry
+			if not (e and GameTooltip) then return end
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			if GameTooltip.SetBagItem then
+				pcall(GameTooltip.SetBagItem, GameTooltip, e.bag, e.slot)
+			elseif e.link and GameTooltip.SetHyperlink then
+				pcall(GameTooltip.SetHyperlink, GameTooltip, e.link)
+			end
+			GameTooltip:Show()
+		end)
+		row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		row:SetScript("OnClick", function(self)
+			local e = self._entry
+			if e and IsShiftKeyDown and IsShiftKeyDown() and HandleModifiedItemClick and e.link then
+				pcall(HandleModifiedItemClick, e.link)
+			end
+		end)
+
+		row:Hide()
+		questCleanWin._rows[i] = row
+	end
+
+	local status = questCleanWin:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	status:SetPoint("BOTTOMLEFT", 14, 10)
+	questCleanWin._status = status
+
+	local resetKeptBtn = createButton(questCleanWin, 134, 20, L("Saklananı Sıfırla", "Reset Kept"), function()
+		if ns.QuestClean and ns.QuestClean.resetKept then
+			ns.QuestClean.resetKept()
+			refreshQuestCleanList()
+			UI.refreshBags(false)
+		end
+	end)
+	resetKeptBtn:SetPoint("BOTTOMRIGHT", -12, 7)
+	resetKeptBtn:Hide()
+	questCleanWin._resetKeptBtn = resetKeptBtn
+
+	restorePosition(questCleanWin, "questCleanPos", "CENTER", -30, 0)
+	questCleanWin:Hide()
+end
+
+-- ---------------------------------------------------------------------------------------------
 -- Settings Window (Native Blizzard PortraitFrame)
 
 local function createCheck(parent, x, y, key, labelText, onToggle)
@@ -2334,7 +2617,7 @@ local function refreshSettingsChars()
 			row._fs, row._del = fs, del
 			settingsWin._charRows[i] = row
 		end
-		row:SetPoint("TOPLEFT", 10, -408 - (i - 1) * 22)
+		row:SetPoint("TOPLEFT", 10, -430 - (i - 1) * 22)
 		setText(row._fs, ns.colorizeClass(c.name, c.class) .. " |cff888888(" .. c.realm .. ")|r")
 		row._del:SetShown(not c.isCurrent)
 		row._del:SetScript("OnClick", function()
@@ -2347,7 +2630,7 @@ local function refreshSettingsChars()
 end
 
 local function buildSettingsWindow()
-	settingsWin = createBlizzardWindow("BagForeverSettingsFrame", 410, 606, nil)
+	settingsWin = createBlizzardWindow("BagForeverSettingsFrame", 410, 628, nil)
 	settingsWin._charRows = {}
 	settingsWin._checks = {}
 	setWindowTitle(settingsWin, "Bag Forever v" .. ns.VERSION .. " - " .. L("Ayarlar", "Settings"))
@@ -2384,6 +2667,11 @@ local function buildSettingsWindow()
 	addOpt("showBoEBadge", "Satılabilir BoE eşyalarda etiket göster", "Show BoE badge on unbound gear", function()
 		UI.refreshBags(false)
 		UI.refreshBank(false)
+	end)
+	addOpt("markStaleQuestItems", "Tamamlanmış / eski görev eşyalarını işaretle", "Highlight completed & stale quest items", function()
+		if ns.QuestClean and ns.QuestClean.invalidate then ns.QuestClean.invalidate() end
+		UI.refreshBags(false)
+		UI.refreshQuestClean()
 	end)
 	addOpt("visualSort", "Eşyaları türüne göre sırala (Junk en altta, 0 yük)", "Visual sort by item type (Junk at bottom, zero lag)", function(v)
 		local _, _, ch = getViewedChar()
@@ -2485,8 +2773,13 @@ local function buildSettingsWindow()
 	end)
 	enBtn:SetPoint("LEFT", trBtn, "RIGHT", 6, 0)
 
+	local qcBtn = createButton(inset, 108, 20, L("Görev Temizle", "Quest Clean"), function()
+		UI.toggleQuestClean()
+	end)
+	qcBtn:SetPoint("LEFT", enBtn, "RIGHT", 14, 0)
+
 	local charsTitle = inset:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	charsTitle:SetPoint("TOPLEFT", 12, -388)
+	charsTitle:SetPoint("TOPLEFT", 12, -410)
 	setText(charsTitle, L("Kayıtlı Karakterler", "Saved Characters"))
 
 	settingsWin:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
@@ -2623,6 +2916,7 @@ function UI.init(savedDb)
 
 	buildSearchWindow()
 	buildMailWindow()
+	buildQuestCleanWindow()
 	buildSettingsWindow()
 	buildMinimapButton()
 	refreshMailBadges()
@@ -2754,6 +3048,29 @@ function UI.refreshMail()
 	end
 end
 
+function UI.openQuestClean()
+	if not questCleanWin then return end
+	if ns.QuestClean and ns.QuestClean.invalidate then ns.QuestClean.invalidate() end
+	questCleanWin._offset = 0
+	refreshQuestCleanList()
+	questCleanWin:Show()
+end
+
+function UI.toggleQuestClean()
+	if not questCleanWin then return end
+	if questCleanWin:IsShown() then
+		questCleanWin:Hide()
+	else
+		UI.openQuestClean()
+	end
+end
+
+function UI.refreshQuestClean()
+	if questCleanWin and questCleanWin:IsShown() then
+		refreshQuestCleanList()
+	end
+end
+
 function UI.toggleSettings()
 	if not settingsWin then return end
 	if settingsWin:IsShown() then
@@ -2854,6 +3171,7 @@ function UI.onItemInfoReceived()
 	UI.refreshBank(false)
 	UI.refreshSearch()
 	UI.refreshMail()
+	UI.refreshQuestClean()
 end
 
 function UI.refreshAll()
@@ -2861,6 +3179,7 @@ function UI.refreshAll()
 	UI.refreshBank(true)
 	UI.refreshSearch()
 	UI.refreshMail()
+	UI.refreshQuestClean()
 end
 
 function UI.resetPositions()
@@ -2868,4 +3187,5 @@ function UI.resetPositions()
 	if bankWin then restorePosition(bankWin, "bankPos", "TOPLEFT", 40, -100) end
 	if searchWin then restorePosition(searchWin, "searchPos", "CENTER", 0, 20) end
 	if mailWin then restorePosition(mailWin, "mailPos", "CENTER", 30, 0) end
+	if questCleanWin then restorePosition(questCleanWin, "questCleanPos", "CENTER", -30, 0) end
 end

@@ -2,7 +2,7 @@
 
 # Bag Forever
 
-Sürüm 0.3.2 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.4.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 **Bütün çantaların tek pencerede, her karakterindeki her eşya tek aramada.**
 
@@ -14,7 +14,8 @@ Bag Forever çantalarını tek pencerede, bankanı ayrı bir pencerede toplar ve
 
 ### Çanta ve banka
 - **Tek çanta penceresi:** bütün çantaların tek bir ızgarada; kalite çerçeveleri, işaretli görev eşyaları, yeni gelen eşyalarda hafif altın parlama, satılabilir eşyalarda `BoE` / `BoU` etiketi ve akıllı arama kutusuyla.
-- **Akıllı arama etiketleri:** çanta, banka ve *Tüm Karakterlerde Ara* kutularında eşya adı veya `#ID` yanında Türkçe ve İngilizce etiketlerle süz (`boe`/`satilabilir`, `bagli`, `yeni`, `gorev`, `cop`, `yesil`, `mavi`, `mor`, `ekipman`, `malzeme`, `>50s`, `!cop`).
+- **Akıllı arama etiketleri:** çanta, banka ve *Tüm Karakterlerde Ara* kutularında eşya adı veya `#ID` yanında Türkçe ve İngilizce etiketlerle süz (`boe`/`satilabilir`, `bagli`, `yeni`, `gorev`, `eskigorev`, `bitengorev`, `cop`, `yesil`, `mavi`, `mor`, `ekipman`, `malzeme`, `>50s`, `!cop`).
+- **Eski / tamamlanmış görev eşyası tespiti ve güvenli temizleme:** 3 katmanlı tespit (WoW Görev Günlüğü API + opsiyonel `QuestieDB` / `Questie` desteği + aktif hedef taraması) tamamlanmış veya bırakılmış görevlerden kalan eşyaları kırmızı/turuncu `×` ve tooltip görev adıyla işaretler; görev ödüllerini, kalıcı zindan/ışınlama araçlarını (*Goblin Transponder*, *Scepter of Celebras*, anahtarlar vb.), tekrar edilebilir görevleri ve okunmamış görev başlatıcıları (`!`) korur. Çanta altındaki **`Görev (N)`** düğmesi veya `/bagf gorevtemizle` ile güvenli temizleme penceresini aç (her silme işlemi Blizzard tarzı onay penceresi ister, ayrıca **Sakla** koruma listesi vardır).
 - **Renkli ve ayrılmış meslek çantaları:** Bitki (Herb), Maden (Mining), Deri / Yüzme (Skinning / Leatherworking — WoW Forever'ın başlangıç toplama çantaları dahil), Ruh (Soul), Büyüleme (Enchanting), Mühendislik (Engineering), Mücevher (Gem), Yazıt (Inscription), Balıkçılık (Tackle Box), Aşçılık (Cooking), Ok/Mermi, Malzeme (Reagent) ve Anahtarlık (Keyring) çantalarının her biri kendi rengiyle boyanır, ayrı bölümde gösterilir ve alttaki boş slot sayacında normal çantalardan ayrı sayılır.
 - **Çanta çubuğu:** her çantanın boş yerini gösterir. Bir çantaya tıklayınca yalnızca onun yuvaları görünür; sürükleyerek ya da Shift + sağ tıkla değiştirir veya çıkarırsın. Keyring de çubuktan açılır.
 - **Her yerden banka:** bankacıdayken banka penceresi canlıdır; başka her yerde son ziyaretinde orada olanları gösterir. Yeni banka çanta yuvasını pencereden satın alabilirsin. Blizzard'ın kendi banka penceresi için bankacıyı Shift'e basılı tutarak aç.
@@ -59,6 +60,7 @@ Bag Forever yalnızca gri eşyaları satar ve siler, görev eşyalarına hiç do
 | `/bagf gold` | `altin` | Her karakterin altınını yaz |
 | `/bagf sort` | `duzenle` | Çantayı düzenle (banka için `/bagf duzenle banka`) |
 | `/bagf deljunk` | `copsil` | Fiyat sınırının altındaki en ucuz gri eşyayı sil |
+| `/bagf questclean` | `gorevtemizle` | Eski / tamamlanmış görev eşyası temizleme penceresini aç |
 | `/bagf price 1s` | `fiyat` | Del Junk ve Smart Loot için fiyat sınırını ayarla |
 | `/bagf loot on\|off` | `ac\|kapat` | Smart Loot'u aç ya da kapat |
 | `/bagf repair on\|off` | `onar` | Satıcıda otomatik onarımı aç ya da kapat |
@@ -73,7 +75,7 @@ Bag Forever yalnızca gri eşyaları satar ve siler, görev eşyalarına hiç do
 
 ## Kurulum
 
-1. `BagForever-0.3.2.zip` dosyasını [sürümler](https://github.com/aktalaybilisim/BagForever/releases) sayfasından indir (ya da [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)'dan kur).
+1. `BagForever-0.4.0.zip` dosyasını [sürümler](https://github.com/aktalaybilisim/BagForever/releases) sayfasından indir (ya da [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)'dan kur).
 2. `BagForever` klasörünü oyunun `Interface\AddOns\` klasörüne çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\BagForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\BagForever`
@@ -87,7 +89,7 @@ npm install   # yalnızca ilk sefer
 npm test
 npm run globals
 
-# Sürüm zip'ini oluştur (.release\BagForever-0.3.2.zip)
+# Sürüm zip'ini oluştur (.release\BagForever-0.4.0.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 

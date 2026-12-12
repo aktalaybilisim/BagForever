@@ -3,7 +3,7 @@
 ## Notes: All-in-one bags and bank with shared account-wide memory across all your characters. Search any item across bags, bank, mail and equipped gear, with cross-character counts in tooltips.
 ## Author: aktalaybilisim
 ## Category: Bags & Inventory
-## Version: 0.3.2
+## Version: 0.4.0
 ## SavedVariables: BagForeverDB
 ## IconTexture: Interface\AddOns\BagForever\Media\Logo
 ## AddonCompartmentFunc: BagForever_OnAddonCompartmentClick
@@ -13,6 +13,7 @@
 Data.lua
 Parser.lua
 Store.lua
+QuestClean.lua
 Sort.lua
 Tooltip.lua
 Core.lua

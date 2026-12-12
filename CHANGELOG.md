@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+- **Completed & stale quest item detector (`QuestClean.lua`):** 3-layer detection identifies leftover quest items whose quests are already completed or no longer in your quest log:
+  1. Native WoW API (`GetContainerItemQuestInfo` + `C_QuestLog.IsQuestFlaggedCompleted` / `IsOnQuest`).
+  2. Optional zero-dependency `QuestieDB` / `Questie` integration (`GetLibQuestieDB(6)` / `QuestieLoader`) for `startQuest`, `relatedQuests`, `questRewards`, and repeatable/daily/weekly flags — also enhances unread quest-starter `!` detection when Blizzard omits `questID`.
+  3. Native active Quest Log objective & special-item fallback when Questie is absent or for custom items.
+- **6-layer protection for permanent tools & rewards:** quest reward items (`questRewards`), iconic permanent Classic/Forever utilities & keys (including *Goblin Transponder*, *Cenarion Beacon*, *Scepter of Celebras*, *Mallet of Zul'Farrak*, *Argent Dawn Commission*, *Aqual/Eternal Quintessence*, dungeon keys), usable (`Use:`) tools, utility keywords, Rare+ unknown items, and all Epic/Legendary quest items are never flagged as stale.
+- **Visual markers, tooltips & search tags:** confirmed-completed quest items show a subtle red tint + corner `×`, unlogged/unmatched quest items show an orange `×` (kept on `ARTWORK` so they dim cleanly under Comprehend Scroll / Enchanting overlays), tooltips display the exact quest status and name, and bag search adds `oldquest` / `eskigorev` / `orphan` and `donequest` / `bitengorev` filter tags. Toggleable in Settings (`markStaleQuestItems`).
+- **Safe Stale Quest Cleanup window (`/bagf questclean` / `/bagf gorevtemizle`):** a contextual **`Quest (N)`** button appears next to **Del Junk** whenever stale quest items are found (also accessible from Settings and Key Bindings). Every deletion opens a Blizzard-style confirmation popup displaying the item name, stack count, and quest status before executing hardware-safe deletion (`PickupContainerItem` + `DeleteCursorItem`, blocked in combat), and any item can be permanently protected via **Keep** (with **Reset Kept** in the footer). Auto-refreshes on `QUEST_LOG_UPDATE`, `QUEST_ACCEPTED`, `QUEST_TURNED_IN`, and `QUEST_REMOVED`.
+
 ## 0.3.2
 
 - **Dynamic minimap button orbit (WoW Forever & square minimaps):** replaced the fixed 80px minimap radius with dynamic `LibDBIcon`-style ring positioning based on the live `Minimap` size (198px on WoW Forever vs 140px on Classic Era), plus `GetMinimapShape()` support for square/corner minimaps and an `OnSizeChanged` hook so the Bag Forever icon stays aligned on the outer minimap rim.

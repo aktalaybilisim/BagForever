@@ -950,4 +950,138 @@ fire("BANKFRAME_CLOSED")
 StaticPopup_Show = origPopupShow
 GetNumBankSlots, GetBankSlotCost, PurchaseSlot = origGetNumBank, origGetBankCost, origPurchaseSlot
 
+-- 18. 3-Layer Stale / Completed Quest Item Detector & Hardware-Safe Cleanup Window
+ITEM_DB[91001] = { "Completed Starter Scroll", "|cffffffff|Hitem:91001|h[Completed Starter Scroll]|h|r", 1, 1, 0, "Quest", "Quest", 1, "", 134939, 0, 12, 0, 1 }
+ITEM_DB[91002] = { "Abandoned Gnoll Ear", "|cffffffff|Hitem:91002|h[Abandoned Gnoll Ear]|h|r", 1, 1, 0, "Quest", "Quest", 20, "", 134327, 0, 12, 0, 1 }
+ITEM_DB[91003] = { "Zhevra Hoof", "|cffffffff|Hitem:91003|h[Zhevra Hoof]|h|r", 1, 1, 0, "Quest", "Quest", 20, "", 134327, 0, 12, 0, 1 }
+ITEM_DB[91004] = { "Repeatable Coin", "|cffffffff|Hitem:91004|h[Repeatable Coin]|h|r", 1, 1, 0, "Quest", "Quest", 20, "", 133784, 0, 12, 0, 0 }
+ITEM_DB[91005] = { "Unread Forever Scroll", "|cffffffff|Hitem:91005|h[Unread Forever Scroll]|h|r", 1, 1, 0, "Quest", "Quest", 1, "", 134939, 0, 12, 0, 1 }
+ITEM_DB[91006] = { "Unknown Orphan Token", "|cffffffff|Hitem:91006|h[Unknown Orphan Token]|h|r", 1, 1, 0, "Quest", "Quest", 1, "", 134419, 0, 12, 0, 1 }
+ITEM_DB[17191] = { "Scepter of Celebras", "|cff0070dd|Hitem:17191|h[Scepter of Celebras]|h|r", 3, 1, 0, "Quest", "Quest", 1, "", 135145, 0, 12, 0, 1 }
+ITEM_DB[9173]  = { "Goblin Transponder", "|cffffffff|Hitem:9173|h[Goblin Transponder]|h|r", 1, 1, 0, "Quest", "Quest", 1, "", 133873, 0, 12, 0, 1 }
+ITEM_DB[91007] = { "Custom Forever Reward Gadget", "|cffffffff|Hitem:91007|h[Custom Forever Reward Gadget]|h|r", 1, 1, 0, "Quest", "Quest", 1, "", 133873, 0, 12, 0, 1 }
+ITEM_DB[91008] = { "Ancient Teleport Beacon", "|cffffffff|Hitem:91008|h[Ancient Teleport Beacon]|h|r", 1, 1, 0, "Quest", "Quest", 1, "", 133873, 0, 12, 0, 1 }
+
+fakeBags[0].items = {
+	[1] = { itemID = 91001, stackCount = 1, hyperlink = ITEM_DB[91001][2], iconFileID = 134939, quality = 1 }, -- Layer 1: completed questID 501
+	[2] = { itemID = 91002, stackCount = 4, hyperlink = ITEM_DB[91002][2], iconFileID = 134327, quality = 1 }, -- Layer 2: QuestieDB abandoned questID 502
+	[3] = { itemID = 91003, stackCount = 2, hyperlink = ITEM_DB[91003][2], iconFileID = 134327, quality = 1 }, -- Layer 3: matches active objective "Zhevra Hooves: 2/4"
+	[4] = { itemID = 91004, stackCount = 3, hyperlink = ITEM_DB[91004][2], iconFileID = 133784, quality = 1 }, -- Layer 2: QuestieDB repeatable quest 504 (never stale)
+	[5] = { itemID = 91005, stackCount = 1, hyperlink = ITEM_DB[91005][2], iconFileID = 134939, quality = 1 }, -- Layer 2: QuestieDB startQuest 505 not done (unread starter -> "!")
+	[6] = { itemID = 91006, stackCount = 1, hyperlink = ITEM_DB[91006][2], iconFileID = 134419, quality = 1 }, -- Layer 3: unmatched orphan
+	[7] = { itemID = 17191, stackCount = 1, hyperlink = ITEM_DB[17191][2], iconFileID = 135145, quality = 3 }, -- Permanent whitelist (never stale)
+	[8] = { itemID = 9173,  stackCount = 1, hyperlink = ITEM_DB[9173][2],  iconFileID = 133873, quality = 1 }, -- Goblin Transponder (protected by whitelist + questRewards + keyword)
+	[9] = { itemID = 91007, stackCount = 1, hyperlink = ITEM_DB[91007][2], iconFileID = 133873, quality = 1 }, -- QuestieDB questRewards-only permanent reward (never stale)
+	[10] = { itemID = 91008, stackCount = 1, hyperlink = ITEM_DB[91008][2], iconFileID = 133873, quality = 1 }, -- Unknown item with utility keyword ("Beacon") -> never stale
+}
+fakeBags[1].items = {}
+
+local origQInfo18 = C_Container.GetContainerItemQuestInfo
+C_Container.GetContainerItemQuestInfo = function(b, s)
+	local it = fakeBags[b] and fakeBags[b].items[s]
+	if not it or b ~= 0 then return { isQuestItem = false } end
+	if it.itemID == 91001 then return { isQuestItem = true, questID = 501, isActive = false } end
+	return { isQuestItem = true }
+end
+C_QuestLog = {
+	IsQuestFlaggedCompleted = function(qid) return qid == 501 end,
+	IsOnQuest = function(qid) return qid == 503 end,
+	GetNumQuestLogEntries = function() return 1 end,
+	GetInfo = function(idx)
+		if idx == 1 then return { title = "The Zhevra", isHeader = false, questID = 503 } end
+		return nil
+	end,
+	GetQuestObjectives = function(qid)
+		if qid == 503 then return { { text = "Zhevra Hooves: 2/4" } } end
+		return {}
+	end,
+	GetTitleForQuestID = function(qid)
+		if qid == 501 then return "A Finished Task" end
+		if qid == 502 then return "Gnoll Menace" end
+		if qid == 505 then return "Secret Orders" end
+		return nil
+	end,
+}
+_G.GetLibQuestieDB = function(contract, addon)
+	if contract ~= 6 or not addon then return nil end
+	return {
+		Item = {
+			Get = function(id, key)
+				if id == 91002 and key == "relatedQuests" then return { 502 } end
+				if id == 91004 and key == "relatedQuests" then return { 504 } end
+				if id == 91005 and key == "startQuest" then return 505 end
+				if id == 9173 and key == "questRewards" then return { 2843 } end
+				if id == 91007 and key == "questRewards" then return { 600 } end
+				return nil
+			end,
+		},
+		Quest = {
+			Get = function(qid, key)
+				if qid == 502 and key == "name" then return "Gnoll Menace" end
+				if qid == 504 and key == "specialFlags" then return 1 end -- repeatable
+				if qid == 505 and key == "name" then return "Secret Orders" end
+				return nil
+			end,
+		},
+	}
+end
+ns.QuestClean.resetAdapters()
+ns.Store.scanInventoryBags()
+ns.UI.showBags()
+ns.UI.refreshBags(true)
+
+local staleList = ns.QuestClean.listStaleItems()
+expect(#staleList == 3, "Stale quest detector finds exactly 3 stale items (completed + abandoned + unmatched), excluding active, repeatable, starter & permanent")
+expect(staleList[1].itemID == 91001 and staleList[1].status == "completed", "Completed quest starter is sorted first with status 'completed'")
+expect(staleList[2].itemID == 91002 and staleList[2].status == "abandoned" and staleList[2].questName == "Gnoll Menace", "QuestieDB abandoned quest item reports status 'abandoned' and quest title")
+expect(staleList[3].itemID == 91006 and staleList[3].status == "unmatched", "Unknown Quest-class item falls back to 'unmatched'")
+
+local bDone = _G.BagForeverBagFrame._slotsByBag[0][1]
+local bActive = _G.BagForeverBagFrame._slotsByBag[0][3]
+local bStarter = _G.BagForeverBagFrame._slotsByBag[0][5]
+expect(bDone._questStaleBadge:IsShown() and not bDone._questBang:IsShown(), "Completed quest item shows stale cross badge instead of starter bang")
+expect(bActive._questMist:IsShown() and not bActive._questStaleBadge:IsShown(), "Objective-matched active quest item ('Zhevra Hoof' -> 'Zhevra Hooves') keeps yellow mist")
+expect(bStarter._questBang:IsShown() and not bStarter._questStaleBadge:IsShown(), "QuestieDB-detected unread starter shows bold Blizzard exclamation mark")
+expect(_G.BagForeverBagFrame._questCleanBtn and _G.BagForeverBagFrame._questCleanBtn:IsShown(), "Bag window shows contextual Quest (3) button when stale quest items exist")
+
+-- Tooltip shows stale quest warning
+local qcTipLines = {}
+local qcTip = {
+	AddLine = function(_, t) qcTipLines[#qcTipLines + 1] = tostring(t or "") end,
+	AddDoubleLine = function(_, l, r) qcTipLines[#qcTipLines + 1] = tostring(l or "") .. " " .. tostring(r or "") end,
+	Show = function() end,
+}
+ns.Tooltip.appendCounts(qcTip, ITEM_DB[91001][2], 91001)
+local foundStaleTip = false
+for i = 1, #qcTipLines do
+	if qcTipLines[i]:find("A Finished Task", 1, true) then foundStaleTip = true end
+end
+expect(foundStaleTip, "Tooltip displays completed quest name and deletion hint on stale quest item")
+
+-- Open Quest Cleanup window & test Keep + Safe 1-Click Delete + Combat guard
+ns.UI.openQuestClean()
+expect(_G.BagForeverQuestCleanFrame and _G.BagForeverQuestCleanFrame:IsShown(), "Quest Cleanup window opens cleanly")
+ns.QuestClean.keepItem(91006)
+expect(#ns.QuestClean.listStaleItems() == 2 and ns.QuestClean.keptCount() == 1, "Marking an item as Keep hides it from stale list")
+ns.QuestClean.resetKept()
+expect(#ns.QuestClean.listStaleItems() == 3 and ns.QuestClean.keptCount() == 0, "Reset Kept restores previously kept items")
+
+InCombatLockdown = function() return true end
+expect(ns.QuestClean.deleteSlot(0, 1, 91001) == false and fakeBags[0].items[1] ~= nil, "QuestClean refuses to delete items during combat")
+InCombatLockdown = function() return false end
+expect(ns.QuestClean.deleteSlot(0, 5, 91005) == false and fakeBags[0].items[5] ~= nil, "QuestClean refuses to delete unread quest starter")
+local qcPopupShown = nil
+local origPopup18 = StaticPopup_Show
+StaticPopup_Show = function(which) qcPopupShown = which end
+ns.Core.askDeleteQuestItem(staleList[1])
+expect(qcPopupShown == "BAGFOREVER_DELETE_QUEST_ITEM" and fakeBags[0].items[1] ~= nil
+	and StaticPopupDialogs["BAGFOREVER_DELETE_QUEST_ITEM"].text:find("A Finished Task", 1, true) ~= nil,
+	"Clicking Delete on a quest item opens confirmation popup without deleting yet")
+StaticPopupDialogs["BAGFOREVER_DELETE_QUEST_ITEM"].OnAccept()
+expect(fakeBags[0].items[1] == nil, "Accepting quest item confirmation popup deletes verified stale quest item safely")
+StaticPopup_Show = origPopup18
+C_Container.GetContainerItemQuestInfo = origQInfo18
+_G.GetLibQuestieDB = nil
+ns.QuestClean.resetAdapters()
+
 print("SIM DONE")

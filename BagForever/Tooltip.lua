@@ -27,10 +27,12 @@ function Tooltip.appendCounts(tip, link, itemID)
 	if not itemID or itemID <= 0 or itemID == ns.HEARTHSTONE_ID then return end
 
 	local counts = ns.Store.getItemCounts(itemID)
-	if not counts or counts.total <= 0 then return end
+	local staleInfo = (db.markStaleQuestItems ~= false) and ns.QuestClean and ns.QuestClean.getStaleInfoForItem
+		and ns.QuestClean.getStaleInfoForItem(itemID) or nil
+	if (not counts or counts.total <= 0) and not staleInfo then return end
 
 	-- Only items some character owns are remembered, so the saved file does not grow with every hover.
-	if link then
+	if link and counts and counts.total > 0 then
 		ns.Store.rememberItem(itemID, link)
 	end
 
@@ -39,22 +41,37 @@ function Tooltip.appendCounts(tip, link, itemID)
 	tip:AddLine(" ")
 	tip:AddLine("|cff69ccf0Bag Forever|r")
 
-	for i = 1, #counts.entries do
-		local e = counts.entries[i]
-		local mailTime
-		if e.mail and e.mail > 0 and e.mailExp and nowTs > 0 then
-			mailTime = P.formatMailTimeLeft(e.mailExp - nowTs, e.mailDel, L)
+	if staleInfo then
+		local qTitle = staleInfo.questName and (" — " .. ns.T(staleInfo.questName)) or ""
+		if staleInfo.status == "completed" then
+			tip:AddLine("|cffff5555" .. ns.T(L("Görev tamamlandı", "Quest completed")) .. qTitle .. "|r |cffaaaaaa("
+				.. ns.T(L("silinebilir", "safe to delete")) .. ")|r")
+		elseif staleInfo.status == "abandoned" then
+			tip:AddLine("|cffffa033" .. ns.T(L("Aktif görev günlüğünde yok", "Not in active quest log")) .. qTitle .. "|r")
+		else
+			tip:AddLine("|cffffcc66" .. ns.T(L("Aktif görevlerle eşleşmedi", "Not matched in active quests")) .. "|r |cffaaaaaa("
+				.. ns.T(L("kontrol edin", "verify")) .. ")|r")
 		end
-		local _, locText = P.formatLocations(e.bags, e.bank, e.equip, e.mail, L, mailTime)
-		local who = ns.colorizeClass(ns.T(e.name), e.class)
-		if not db.sameRealmOnly and e.realm and e.realm ~= curRealm then
-			who = who .. " |cff999999(" .. ns.T(e.realm) .. ")|r"
-		end
-		tip:AddDoubleLine(who, "|cffffffff" .. ns.T(locText) .. "|r")
 	end
 
-	if #counts.entries > 1 then
-		tip:AddDoubleLine("|cffffd100" .. ns.T(L("Toplam", "Total")) .. "|r", "|cffffffff" .. tostring(counts.total) .. "|r")
+	if counts and counts.entries then
+		for i = 1, #counts.entries do
+			local e = counts.entries[i]
+			local mailTime
+			if e.mail and e.mail > 0 and e.mailExp and nowTs > 0 then
+				mailTime = P.formatMailTimeLeft(e.mailExp - nowTs, e.mailDel, L)
+			end
+			local _, locText = P.formatLocations(e.bags, e.bank, e.equip, e.mail, L, mailTime)
+			local who = ns.colorizeClass(ns.T(e.name), e.class)
+			if not db.sameRealmOnly and e.realm and e.realm ~= curRealm then
+				who = who .. " |cff999999(" .. ns.T(e.realm) .. ")|r"
+			end
+			tip:AddDoubleLine(who, "|cffffffff" .. ns.T(locText) .. "|r")
+		end
+
+		if #counts.entries > 1 then
+			tip:AddDoubleLine("|cffffd100" .. ns.T(L("Toplam", "Total")) .. "|r", "|cffffffff" .. tostring(counts.total) .. "|r")
+		end
 	end
 
 	addedToTip[tip] = true
