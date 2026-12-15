@@ -18,6 +18,7 @@ local layoutPendingAfterCombat = false
 
 local LOGO_TEX = "Interface\\AddOns\\BagForever\\Media\\Logo"
 local SORT_TEX = "Interface\\AddOns\\BagForever\\Media\\Sort"
+local RESERVE_TEX = "Interface\\AddOns\\BagForever\\Media\\Reserve"
 local EMPTY_SLOT_TEX = "Interface\\PaperDoll\\UI-Backpack-EmptySlot"
 
 local DIALOG_BACKDROP = {
@@ -468,6 +469,7 @@ local function createSlotButton(proxy, bag, slot)
 		-- Saved (offline / alt) view: cover every slot, empty ones too, so no click reaches the live
 		-- template button, which would pick up, use or sell the current character's item at that slot.
 		btn:HookScript("OnEnter", function(self)
+			if ns.Reserve and ns.Reserve.onSlotEnter then ns.Reserve.onSlotEnter(self) end
 			if self._cached then
 				attachDummy(self)
 			elseif Store.isNewSlot and Store.isNewSlot(self._bag, self._slot) then
@@ -644,6 +646,7 @@ local function updateSlotButton(btn, info, family, query, focusedBag, bagName)
 	if btn._focusTex then
 		btn._focusTex:SetShown(focusedBag ~= nil and focusedBag == btn._bag)
 	end
+	if ns.Reserve and ns.Reserve.updateSlot then ns.Reserve.updateSlot(btn) end
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -867,13 +870,25 @@ local function createContainerWindow(name, isBank, saveKey)
 	end)
 	sortBtn:SetPoint("RIGHT", charBtn, "LEFT", -2, 0)
 
+	-- Reserved slots switch (bags only: nothing has to be protected from selling inside the bank)
+	local reserveBtn
+	if not isBank and ns.Reserve and ns.Reserve.attach then
+		reserveBtn = createIconButton(toolbar, 22, RESERVE_TEX, function()
+			ns.Reserve.onToggleClick()
+		end, L("Rezerve Slotlar", "Reserved Slots"), ns.Reserve.tooltip)
+		reserveBtn:SetPoint("RIGHT", sortBtn, "LEFT", -2, 0)
+		win._reserveBtn = reserveBtn
+		win._toolbarBtns = { optBtn, allBtn, mailBtn, switchBtn, charBtn, sortBtn, reserveBtn } -- right to left
+		ns.Reserve.attach(win, reserveBtn)
+	end
+
 	local searchBox = createSearchBox(toolbar, 110, L("Ara...", "Search..."), function(txt)
 		win._query = txt
 		UI.refreshContainerWindow(win, false)
 	end, L("Etiketler: boe, bagli, yeni, gorev, cop, yesil, mavi, mor, ekipman, malzeme, >50s\nHariç tutmak için başına ! koy (ör: ekipman !bagli)",
 		"Tags: boe, bound, new, quest, junk, green, blue, epic, equip, reagent, >50s\nPrefix with ! to exclude (e.g. equip !bound)"))
 	searchBox:SetPoint("LEFT", 4, 0)
-	searchBox:SetPoint("RIGHT", sortBtn, "LEFT", -6, 0)
+	searchBox:SetPoint("RIGHT", reserveBtn or sortBtn, "LEFT", -6, 0)
 
 	win._optBtn = optBtn
 	win._allBtn = allBtn
@@ -1354,6 +1369,21 @@ local function refreshBagBar(win, bags, realm, charKey, cols, gridW)
 	end
 end
 
+-- Seven buttons would leave no room for typing in the search box of a 6-column bag window, so they get smaller there.
+local function layoutToolbar(win, narrow)
+	local btns = win._toolbarBtns
+	if not btns or win._toolbarNarrow == narrow then return end
+	win._toolbarNarrow = narrow
+	local size, gap = narrow and 19 or 22, narrow and 1 or 2
+	for i = 1, #btns do
+		local b = btns[i]
+		b:SetSize(size, size)
+		if b._border then b._border:SetSize(math.floor(size * 1.73), math.floor(size * 1.73)) end
+		b:ClearAllPoints()
+		if i == 1 then b:SetPoint("RIGHT", 0, 0) else b:SetPoint("RIGHT", btns[i - 1], "LEFT", -gap, 0) end
+	end
+end
+
 -- Determine how many slots to display for a bag.
 -- Keyring (32 slots) displays compactly (highest occupied slot + 2 spare, rounded to one row) so it doesn't add empty clutter.
 local function visibleSlotCount(realm, charKey, isBank, bag, size, kind, cols)
@@ -1468,7 +1498,8 @@ function UI.refreshContainerWindow(win, relayout)
 	local computeFreshSort = useVisualSort and (win._resortNow or type(savedOrder) ~= "table")
 
 	-- Build ordered item buckets ONCE (never inside the screen-fit loop!) for O(1) viewport math.
-	local normalItems, normalEmpty, junkItems = {}, {}, {}
+	local normalItems, normalEmpty, junkItems, reservedSlots = {}, {}, {}, {}
+	local isReservedSlot = live and (not win._isBank) and ns.Reserve and ns.Reserve.protects or nil
 	local specialSlots, reagentSlots, rawSections = {}, {}, {}
 	local slotLookup, slotOrderList = {}, {}
 	local keyBagInfos = {}
@@ -1496,6 +1527,8 @@ function UI.refreshContainerWindow(win, relayout)
 					elseif kind == "special" then
 						entry.sort = info and ns.Sort and ns.Sort.classifyItem(bag, slot, info, live) or nil
 						specialSlots[#specialSlots + 1] = entry
+					elseif isReservedSlot and isReservedSlot(bag, slot) then
+						reservedSlots[#reservedSlots + 1] = entry
 					elseif info then
 						entry.sort = ns.Sort and ns.Sort.classifyItem(bag, slot, info, live) or nil
 						if entry.sort and entry.sort.group == 99 then
@@ -1577,7 +1610,9 @@ function UI.refreshContainerWindow(win, relayout)
 			grp.entries = merged
 		end
 
+		-- Reserved slots keep their own order at the front, so sorting never moves them around.
 		local normalMerged = {}
+		for i = 1, #reservedSlots do normalMerged[#normalMerged + 1] = reservedSlots[i] end
 		for i = 1, #normalItems do normalMerged[#normalMerged + 1] = normalItems[i] end
 		for i = 1, #normalEmpty do normalMerged[#normalMerged + 1] = normalEmpty[i] end
 
@@ -1829,6 +1864,7 @@ function UI.refreshContainerWindow(win, relayout)
 
 	if win._sortBtn then
 		win._sortBtn:SetShown(live and true or false)
+		if win._reserveBtn then win._reserveBtn:SetShown(live and true or false) end
 		if win._sortBtn._border then
 			if useVisualSort then
 				win._sortBtn._border:SetVertexColor(1.0, 0.85, 0.35)
@@ -1840,7 +1876,7 @@ function UI.refreshContainerWindow(win, relayout)
 			win._searchBox:ClearAllPoints()
 			win._searchBox:SetPoint("LEFT", win._toolbar, "LEFT", 4, 0)
 			if live then
-				win._searchBox:SetPoint("RIGHT", win._sortBtn, "LEFT", -6, 0)
+				win._searchBox:SetPoint("RIGHT", win._reserveBtn or win._sortBtn, "LEFT", -6, 0)
 			else
 				win._searchBox:SetPoint("RIGHT", win._charBtn, "LEFT", -6, 0)
 			end
@@ -1848,6 +1884,7 @@ function UI.refreshContainerWindow(win, relayout)
 	end
 
 	if canLayout then
+		layoutToolbar(win, gridW < 280)
 		win._grid:SetSize(math.max(250, gridW), gridH)
 		win._inset:ClearAllPoints()
 		win._inset:SetPoint("TOPLEFT", 10, -topOffset)
@@ -1885,6 +1922,8 @@ function UI.refreshContainerWindow(win, relayout)
 			win._questCleanBtn:Hide()
 		end
 	end
+
+	if not win._isBank and ns.Reserve and ns.Reserve.onBagsRefreshed then ns.Reserve.onBagsRefreshed() end
 
 	if win._isBank and (normalTotal + specTotal + reagTotal) == 0 then
 		setText(win._emptyHint, L("Bu karakterle henüz banka açılmadı.\nBankacıya gidince otomatik kaydedilecek.",
@@ -2617,7 +2656,7 @@ local function refreshSettingsChars()
 			row._fs, row._del = fs, del
 			settingsWin._charRows[i] = row
 		end
-		row:SetPoint("TOPLEFT", 10, -430 - (i - 1) * 22)
+		row:SetPoint("TOPLEFT", 10, -454 - (i - 1) * 22)
 		setText(row._fs, ns.colorizeClass(c.name, c.class) .. " |cff888888(" .. c.realm .. ")|r")
 		row._del:SetShown(not c.isCurrent)
 		row._del:SetScript("OnClick", function()
@@ -2630,7 +2669,7 @@ local function refreshSettingsChars()
 end
 
 local function buildSettingsWindow()
-	settingsWin = createBlizzardWindow("BagForeverSettingsFrame", 410, 628, nil)
+	settingsWin = createBlizzardWindow("BagForeverSettingsFrame", 410, 652, nil)
 	settingsWin._charRows = {}
 	settingsWin._checks = {}
 	setWindowTitle(settingsWin, "Bag Forever v" .. ns.VERSION .. " - " .. L("Ayarlar", "Settings"))
@@ -2692,6 +2731,18 @@ local function buildSettingsWindow()
 		if ns.Sort and ns.Sort.syncAutoLoot then ns.Sort.syncAutoLoot() end
 	end)
 	addOpt("lootCloseSkipped", "Akıllı Loot: Boş/atlanan loot penceresini 1 sn sonra kapat", "Smart Loot: auto-close empty/skipped loot window after 1s")
+
+	-- What reserved slots are protected from (the switch itself is the padlock on the bag window)
+	local resLbl = inset:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	resLbl:SetPoint("TOPLEFT", 12, y - 6)
+	setText(resLbl, L("Rezerve slot engeli:", "Reserved slots block:"))
+	local function refreshReserve()
+		if ns.Reserve and ns.Reserve.refresh then ns.Reserve.refresh() end
+	end
+	settingsWin._checks.reserveSell = createCheck(inset, 138, y, "reserveSell", L("Satış", "Selling"), refreshReserve)
+	settingsWin._checks.reserveDisenchant = createCheck(inset, 208, y, "reserveDisenchant", "Disenchant", refreshReserve)
+	settingsWin._checks.reserveBank = createCheck(inset, 306, y, "reserveBank", L("Banka", "Bank"), refreshReserve)
+	y = y - 24
 
 	y = y - 6
 	local colLbl = inset:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -2779,7 +2830,7 @@ local function buildSettingsWindow()
 	qcBtn:SetPoint("LEFT", enBtn, "RIGHT", 14, 0)
 
 	local charsTitle = inset:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	charsTitle:SetPoint("TOPLEFT", 12, -410)
+	charsTitle:SetPoint("TOPLEFT", 12, -434)
 	setText(charsTitle, L("Kayıtlı Karakterler", "Saved Characters"))
 
 	settingsWin:SetPoint("CENTER", UIParent, "CENTER", 0, 0)

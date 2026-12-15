@@ -40,6 +40,7 @@ Bag Forever puts your bags in one window and your bank in another, and remembers
 
 ### Sort, junk and loot
 - **Sort:** one click sorts by item type and fills up part stacks, with gray junk at the bottom. You can still drag items where you want them. Right-click the sort button to turn the visual sort on or off.
+- **Reserved slots:** hold Alt and click a slot to reserve it. Items in reserved slots can't be sold, disenchanted or put in the bank from the bag window; you get a warning instead. The padlock button turns the protection on and off, and Settings choose what it blocks.
 - **Sell junk & auto-repair:** optionally sell all gray items and/or repair gear automatically when you open a vendor (both off until you turn them on).
 - **Del Junk:** deletes your cheapest gray item below the price limit (0c to 10s, or any value with `/bagf price`), one item per click.
 - **Smart Loot** (off until you turn it on): gray items worth less than the price limit stay in the corpse when you loot. Hold Shift to loot everything. The loot window can close by itself afterwards.
@@ -59,6 +60,7 @@ Bag Forever sells and deletes only gray items, never quest items, and only when 
 | `/bagf <item name>` | | Print the counts on all characters in chat |
 | `/bagf gold` | `altin` | Print every character's gold |
 | `/bagf sort` | `duzenle` | Sort the bags (`/bagf sort bank` for the bank) |
+| `/bagf reserve on\|off` | `rezerv` | Turn the reserved slot protection on or off |
 | `/bagf deljunk` | `copsil` | Delete the cheapest gray item below the price limit |
 | `/bagf questclean` | `gorevtemizle` | Open the Stale / Completed Quest Item Cleanup window |
 | `/bagf price 1s` | `fiyat` | Set the price limit for Del Junk and Smart Loot |

@@ -126,5 +126,11 @@
   "GetQuestLogLeaderBoard",
   "GetQuestLogSpecialItemInfo",
   "ITEM_STARTS_QUEST",
-  "GetItemSpell"
+  "GetItemSpell",
+  "C_Cursor",
+  "IsAltKeyDown",
+  "IsCurrentSpell",
+  "MerchantSellAllJunkButton",
+  "SpellIsTargeting",
+  "InRepairMode"
 ]

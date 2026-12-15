@@ -624,7 +624,8 @@ function QuestClean.listStaleItems()
 		local size = Store.getBagNumSlots(bag)
 		for slot = 1, size do
 			local info = Store.getSlotInfo(realm, charKey, false, bag, slot)
-			if info and info.itemID and not info.isLocked and info.questStale then
+			local reserved = ns.Reserve and ns.Reserve.protects and ns.Reserve.protects(bag, slot)
+			if info and info.itemID and not info.isLocked and info.questStale and not reserved then
 				list[#list + 1] = {
 					bag = bag,
 					slot = slot,
@@ -709,6 +710,11 @@ function QuestClean.deleteSlot(bag, slot, expectedItemID)
 	end
 	if not info.questStale then
 		if ns.Print then ns.Print(L("Bu eşya artık aktif veya korunan bir görev eşyası; silinmedi.", "This item is now active or protected; not deleted.")) end
+		return false
+	end
+
+	if ns.Reserve and ns.Reserve.protects and ns.Reserve.protects(bag, slot) then
+		if ns.Print then ns.Print(L("Bu eşya rezerve bir slotta; silinmedi.", "This item is in a reserved slot; not deleted.")) end
 		return false
 	end
 

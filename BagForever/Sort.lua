@@ -10,8 +10,11 @@ ns.Sort = Sort
 
 local db
 local merging = false
-local mergeMoves = 0
-local attemptedPairs = {}
+local mergeSeq = 0
+local MERGE_TICK = 0.15       -- seconds between merge steps
+local MERGE_MAX_MOVES = 200   -- safety stop for one sort
+local MERGE_MAX_WAITS = 30    -- steps to wait for items the server still holds locked
+local MERGE_MAX_TRIES = 3     -- tries for the same pair of slots
 local lastLootSkipStamp = -100
 local lootSessionSeq = 0
 
@@ -118,24 +121,37 @@ function Sort.classifyItem(bag, slot, info, isLive)
 	}
 end
 
--- Lightweight stack merger: ONLY merges partial stacks of the same item inside the same bag kind
--- (never shuffles non-stack slots, never triggers Blizzard's slow/stalling C_Container.SortBags).
-local function stepMergeStacks(isBank)
-	if not merging or inCombat() then
-		merging = false
-		return
-	end
-	if isBank and not Store.atBank then
-		merging = false
-		return
-	end
-	if CursorHasItem and CursorHasItem() then
-		merging = false
-		return
-	end
+local function isProtectedSlot(bag, slot)
+	return ns.Reserve and ns.Reserve.protects and ns.Reserve.protects(bag, slot) or false
+end
 
+local function getMaxStack(itemID, link)
+	local d = getItemDetails(link or itemID)
+	if d.maxStack > 1 then return d.maxStack end
+	-- GetItemInfo answers nothing for an item the client has not loaded yet.
+	local fn = C_Item and C_Item.GetItemMaxStackSizeByID
+	if fn then
+		local ok, n = pcall(fn, itemID)
+		if ok and not isSecret(n) and tonumber(n) then return tonumber(n) end
+	end
+	return d.maxStack
+end
+
+-- Which of two partial stacks should be filled up: one in a reserved slot, then one in a profession or
+-- reagent bag (it frees a normal slot), then the larger one.
+local function fillsFirst(a, b)
+	if a.reserved ~= b.reserved then return a.reserved end
+	if a.special ~= b.special then return a.special end
+	if a.count ~= b.count then return a.count > b.count end
+	return a.order < b.order
+end
+
+-- Next pair of partial stacks to combine. The third result tells that some partial stacks are still locked
+-- by the server after an earlier move, so the merger has to look again instead of stopping.
+local function findMerge(isBank, tries)
 	local bags = isBank and ns.getBankBags() or ns.getInventoryBags(false)
-	local partials = {}
+	local groups, list = {}, {}
+	local order = 0
 	for i = 1, #bags do
 		local bag = bags[i]
 		local size = Store.getBagNumSlots(bag)
@@ -143,50 +159,85 @@ local function stepMergeStacks(isBank)
 		local kind = ns.getBagKind(bag, family)
 		if size > 0 and kind ~= "key" then
 			for slot = 1, size do
-				local itemID, count, link, _, quality, locked = Store.getLiveContainerItem(bag, slot)
-				if itemID and not locked then
-					local d = getItemDetails(link or itemID, quality)
-					local qty = tonumber(count) or 1
-					if d.maxStack > 1 and qty < d.maxStack then
-						local key = kind .. ":" .. tostring(family or 0) .. ":" .. tostring(itemID)
-						local prev = partials[key]
-						if prev then
-							local src, dst = { bag = bag, slot = slot, count = qty }, prev
-							if qty > prev.count then
-								src, dst = prev, { bag = bag, slot = slot, count = qty }
-							end
-							local pairKey = src.bag .. ":" .. src.slot .. ">" .. dst.bag .. ":" .. dst.slot
-							if not attemptedPairs[pairKey] then
-								attemptedPairs[pairKey] = true
-								mergeMoves = mergeMoves + 1
-								pickupItem(src.bag, src.slot)
-								-- Only drop when the pickup worked, or the second click would pick up dst instead.
-								if not CursorHasItem or CursorHasItem() then
-									pickupItem(dst.bag, dst.slot)
-								end
-								if CursorHasItem and CursorHasItem() and ClearCursor then pcall(ClearCursor) end
-								if mergeMoves < 20 and C_Timer and C_Timer.After then
-									C_Timer.After(0.12, function() stepMergeStacks(isBank) end)
-								else
-									merging = false
-									if ns.UI and ns.UI.refreshAll then ns.UI.refreshAll() end
-								end
-								return
-							end
-						else
-							partials[key] = { bag = bag, slot = slot, count = qty }
-						end
+				local itemID, count, link, _, _, locked = Store.getLiveContainerItem(bag, slot)
+				local qty = tonumber(count) or 1
+				if itemID and qty < getMaxStack(itemID, link) then
+					local g = groups[itemID]
+					if not g then
+						g = { locked = 0 }
+						groups[itemID] = g
+						list[#list + 1] = g
+					end
+					if locked then
+						g.locked = g.locked + 1
+					else
+						order = order + 1
+						g[#g + 1] = {
+							bag = bag, slot = slot, count = qty, order = order,
+							special = kind ~= "normal",
+							reserved = (not isBank) and isProtectedSlot(bag, slot),
+						}
 					end
 				end
 			end
 		end
 	end
 
+	local waiting = false
+	for i = 1, #list do
+		local g = list[i]
+		if #g > 1 then
+			table.sort(g, fillsFirst)
+			-- Never take items out of a reserved slot.
+			local dst, src = g[1], g[#g]
+			if not src.reserved then
+				local pairKey = src.bag .. ":" .. src.slot .. ">" .. dst.bag .. ":" .. dst.slot
+				if (tries[pairKey] or 0) < MERGE_MAX_TRIES then
+					tries[pairKey] = (tries[pairKey] or 0) + 1
+					return src, dst, false
+				end
+			end
+		end
+		if g.locked > 0 and g.locked + #g > 1 then waiting = true end
+	end
+	return nil, nil, waiting
+end
+
+-- Combines partial stacks of the same item until each item has at most one left. It never moves anything
+-- else and never calls Blizzard's slow C_Container.SortBags. After each move the server keeps both slots
+-- locked for a moment, so the next step looks at the bags again a little later.
+local function stepMergeStacks(run)
+	if run.seq ~= mergeSeq then return end
+	local blocked = not merging or inCombat() or (run.isBank and not Store.atBank)
+		or (CursorHasItem and CursorHasItem())
+	if not blocked then
+		local src, dst, waiting = findMerge(run.isBank, run.tries)
+		local again = false
+		if src and run.moves < MERGE_MAX_MOVES then
+			run.moves = run.moves + 1
+			run.waits = 0
+			pickupItem(src.bag, src.slot)
+			-- Only drop when the pickup worked, or the second click would pick up dst instead.
+			if not CursorHasItem or CursorHasItem() then
+				pickupItem(dst.bag, dst.slot)
+			end
+			if CursorHasItem and CursorHasItem() and ClearCursor then pcall(ClearCursor) end
+			again = true
+		elseif waiting and run.waits < MERGE_MAX_WAITS then
+			run.waits = run.waits + 1
+			again = true
+		end
+		if again and C_Timer and C_Timer.After then
+			C_Timer.After(MERGE_TICK, function() stepMergeStacks(run) end)
+			return
+		end
+	end
+
 	merging = false
-	if mergeMoves > 0 and ns.UI then
+	if run.moves > 0 and ns.UI then
 		local finish = function()
 			if ns.UI.resortWindow then
-				ns.UI.resortWindow(isBank)
+				ns.UI.resortWindow(run.isBank)
 			elseif ns.UI.refreshAll then
 				ns.UI.refreshAll()
 			end
@@ -217,6 +268,15 @@ function Sort.run(isBank, useNative)
 
 	if db then db.visualSort = true end
 
+	if useNative and not isBank and ns.Reserve and ns.Reserve.hasProtectedItems and ns.Reserve.hasProtectedItems() then
+		-- Blizzard's sort would move items out of their reserved slots.
+		useNative = false
+		if ns.Print then
+			ns.Print(L("Rezerve slotlar dolu olduğu için oyunun kendi düzenlemesi yerine anında sıralama kullanıldı.",
+				"Used the instant sort: the game's own sort would move items out of your reserved slots."))
+		end
+	end
+
 	if useNative then
 		local nativeFn = isBank
 			and ((C_Container and C_Container.SortBankBags) or SortBankBags)
@@ -243,10 +303,9 @@ function Sort.run(isBank, useNative)
 
 	-- Merge ONLY partial stacks if any exist (0 server moves if none)
 	if not merging then
-		wipe(attemptedPairs)
 		merging = true
-		mergeMoves = 0
-		stepMergeStacks(isBank and true or false)
+		mergeSeq = mergeSeq + 1
+		stepMergeStacks({ seq = mergeSeq, isBank = isBank and true or false, moves = 0, waits = 0, tries = {} })
 	end
 end
 
@@ -416,7 +475,7 @@ function Sort.listCheapJunk()
 		local size = Store.getBagNumSlots(bag)
 		for slot = 1, size do
 			local itemID, count, link, _, quality, locked = Store.getLiveContainerItem(bag, slot)
-			if itemID and not locked then
+			if itemID and not locked and not isProtectedSlot(bag, slot) then
 				local d = getItemDetails(link or itemID, quality)
 				if d.quality == 0 and not isQuestSlot(bag, slot, d) and type(d.sellPrice) == "number" and d.sellPrice > 0 then
 					local totalPrice = d.sellPrice * math.max(1, count or 1)
@@ -495,7 +554,7 @@ function Sort.sellAllJunk()
 		local size = Store.getBagNumSlots(bag)
 		for slot = 1, size do
 			local itemID, count, link, _, quality, locked = Store.getLiveContainerItem(bag, slot)
-			if itemID and not locked then
+			if itemID and not locked and not isProtectedSlot(bag, slot) then
 				local d = getItemDetails(link or itemID, quality)
 				if d.quality == 0 and not isQuestSlot(bag, slot, d) and type(d.sellPrice) == "number" and d.sellPrice > 0 then
 					if useItem(bag, slot) then

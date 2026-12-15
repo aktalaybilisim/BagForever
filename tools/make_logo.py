@@ -11,6 +11,8 @@ Outputs:
     BagForever/Media/Logo.tga       128x128 in-game icon (emblem only)
     media/icon_preview.png          256x256 zoomed icon preview
     BagForever/Media/Sort.tga       64x64 sort button icon
+    BagForever/Media/Reserve.tga    64x64 reserved slots button icon
+    BagForever/Media/Lock.tga       64x64 padlock badge on reserved slots (transparent)
 """
 import math
 import os
@@ -463,5 +465,63 @@ def make_sort_icon():
     return im.resize((64, 64), Image.LANCZOS)
 
 
+# ---------------- 64x64 Reserved slots (padlock) icons ----------------
+def draw_padlock(im, cx, top, scale, outline):
+    """Golden padlock. `top` is the top of the shackle, `outline` the dark rim in pixels."""
+    draw = ImageDraw.Draw(im)
+    dark = (30, 16, 4, 255)
+    w, h = 132 * scale, 104 * scale          # body
+    sw, sh, st = 88 * scale, 84 * scale, 22 * scale  # shackle width, height, thickness
+    bx0, bx1 = cx - w / 2, cx + w / 2
+    by0 = top + sh - 6 * scale
+    by1 = by0 + h
+
+    def shackle(grow_by, fill, thick):
+        x0, x1 = cx - sw / 2 - grow_by, cx + sw / 2 + grow_by
+        y0 = top - grow_by
+        r = (x1 - x0) / 2
+        draw.arc([x0, y0, x1, y0 + 2 * r], 180, 360, fill=fill, width=round(thick))
+        for x in (x0, x1 - thick):
+            draw.rectangle([x, y0 + r - 1, x + thick, by0 + 8 * scale], fill=fill)
+
+    shackle(outline, dark, st + 2 * outline)
+    shackle(0, (206, 204, 198, 255), st)
+    shackle(-st * 0.18, (246, 244, 238, 255), st * 0.34)
+
+    radius = 18 * scale
+    draw.rounded_rectangle([bx0 - outline, by0 - outline, bx1 + outline, by1 + outline], radius + outline, fill=dark)
+    draw.rounded_rectangle([bx0, by0, bx1, by1], radius, fill=(176, 116, 24, 255))
+    draw.rounded_rectangle([bx0 + 7 * scale, by0 + 6 * scale, bx1 - 7 * scale, by1 - 16 * scale], radius * 0.8,
+                           fill=(240, 186, 62, 255))
+    draw.rounded_rectangle([bx0 + 14 * scale, by0 + 11 * scale, bx1 - 14 * scale, by0 + 26 * scale], 7 * scale,
+                           fill=(255, 228, 140, 255))
+    # Keyhole
+    ky = by0 + h * 0.46
+    kr = 14 * scale
+    draw.ellipse([cx - kr, ky - kr, cx + kr, ky + kr], fill=dark)
+    draw.polygon([(cx - 7 * scale, ky), (cx + 7 * scale, ky), (cx + 11 * scale, ky + 34 * scale),
+                  (cx - 11 * scale, ky + 34 * scale)], fill=dark)
+
+
+def make_reserve_icon():
+    size = 256
+    im = Image.new("RGBA", (size, size), (14, 20, 14, 255))
+    px = im.load()
+    for y in range(size):
+        for x in range(size):
+            d = min(1.0, math.hypot(x - 128, y - 118) / 150.0)
+            px[x, y] = (round(34 * (1 - d) + 10 * d), round(72 * (1 - d) + 18 * d), round(36 * (1 - d) + 12 * d), 255)
+    draw_padlock(im, 128, 38, 1.04, 8)
+    return im.resize((64, 64), Image.LANCZOS)
+
+
+def make_lock_badge():
+    im = Image.new("RGBA", (256, 256), (30, 16, 4, 0))
+    draw_padlock(im, 128, 26, 1.12, 16)
+    return im.resize((64, 64), Image.LANCZOS)
+
+
 write_tga(os.path.join(ROOT, "BagForever", "Media", "Sort.tga"), make_sort_icon())
-print("Generated BagForever logos, Logo.tga, and Sort.tga")
+write_tga(os.path.join(ROOT, "BagForever", "Media", "Reserve.tga"), make_reserve_icon())
+write_tga(os.path.join(ROOT, "BagForever", "Media", "Lock.tga"), make_lock_badge())
+print("Generated BagForever logos, Logo.tga, Sort.tga, Reserve.tga and Lock.tga")

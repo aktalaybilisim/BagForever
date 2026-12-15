@@ -1084,4 +1084,237 @@ C_Container.GetContainerItemQuestInfo = origQInfo18
 _G.GetLibQuestieDB = nil
 ns.QuestClean.resetAdapters()
 
+-- 15. Sort fills partial stacks completely, also while the server still holds slots locked after a move
+do
+	local function mk(id, n, q) return { itemID = id, stackCount = n, hyperlink = ITEM_DB[id][2], iconFileID = ITEM_DB[id][10], quality = q or ITEM_DB[id][3] } end
+	local function counts(id, bags)
+		local t = {}
+		for _, b in ipairs(bags) do
+			for s = 1, fakeBags[b].size do
+				local it = fakeBags[b].items[s]
+				if it and it.itemID == id then t[#t + 1] = it.stackCount end
+			end
+		end
+		table.sort(t, function(a, b) return a > b end)
+		return table.concat(t, "+")
+	end
+	-- Like the game: both slots stay locked for two steps after a move.
+	local plainPickup, moves = C_Container.PickupContainerItem, 0
+	local lockedUntil, step = {}, 0
+	local plainInfo = C_Container.GetContainerItemInfo
+	C_Container.GetContainerItemInfo = function(b, s)
+		local it = plainInfo(b, s)
+		if it then it.isLocked = (lockedUntil[b .. ":" .. s] or 0) > step end
+		return it
+	end
+	C_Container.PickupContainerItem = function(b, s)
+		local from = cursorItem
+		plainPickup(b, s)
+		if from then
+			moves = moves + 1
+			lockedUntil[from.bag .. ":" .. from.slot], lockedUntil[b .. ":" .. s] = step + 3, step + 3
+		end
+	end
+	local function sortAndWait(isBank)
+		moves = 0
+		ns.Sort.run(isBank)
+		for _ = 1, 60 do step = step + 1 runTimers(1) end
+	end
+
+	for b, bd in pairs(fakeBags) do if b >= 2 and b <= 5 then bd.items = {} end end
+	fakeBags[0].items = { [1] = mk(4306, 7), [4] = mk(4306, 16), [9] = mk(4306, 7) }
+	fakeBags[1].items = {}
+	sortAndWait(false)
+	expect(counts(4306, { 0, 1 }) == "20+10", "One Sort turns 7+16+7 into 20+10 although moved slots stay locked")
+	fakeBags[0].items = { [10] = mk(6948, 1), [11] = mk(2592, 10) }
+	fakeBags[1].items = { [2] = mk(2592, 10), [3] = mk(118, 3), [5] = mk(118, 1) }
+	sortAndWait(false)
+	expect(counts(2592, { 0, 1 }) == "20" and counts(118, { 0, 1 }) == "4", "Two stacks of 10 in different bags become one of 20")
+	expect(fakeBags[0].items[10].itemID == 6948 and not ns.Sort.isSorting(), "Merging leaves other items alone and finishes")
+	sortAndWait(false)
+	expect(moves == 0, "A second Sort has nothing left to merge")
+
+	-- 25 different pairs of one item: no 20-move cut-off
+	fakeBags[0].items = {}
+	for s = 1, 20 do fakeBags[0].items[s] = mk(4306, 1) end
+	fakeBags[1].items = {}
+	for s = 1, 12 do fakeBags[1].items[s] = mk(4306, 1) end
+	for _ = 1, 4 do sortAndWait(false) end
+	expect(counts(4306, { 0, 1 }) == "20+12", "Many tiny stacks merge down to 20+12")
+
+	-- A partial stack in a profession bag takes the one from a normal bag
+	fakeBags[1].family = 0x0020
+	fakeBags[0].items = { [1] = mk(4306, 15) }
+	fakeBags[1].items = { [1] = mk(4306, 4) }
+	sortAndWait(false)
+	expect(fakeBags[0].items[1] == nil and fakeBags[1].items[1].stackCount == 19, "The stack in the profession bag is filled first")
+	fakeBags[1].family = nil
+
+	-- Reserved slot: filled up by Sort, never emptied
+	fakeBags[0].items = { [1] = mk(4306, 15), [6] = mk(4306, 4) }
+	fakeBags[1].items = {}
+	ns.Reserve.toggleSlot(0, 6)
+	sortAndWait(false)
+	expect(fakeBags[0].items[6] and fakeBags[0].items[6].stackCount == 19 and not fakeBags[0].items[1], "Sort fills the stack in a reserved slot")
+	fakeBags[0].items[6] = mk(4306, 4)
+	fakeBags[0].items[7] = mk(4306, 12)
+	ns.Reserve.toggleSlot(0, 7)
+	sortAndWait(false)
+	expect(moves == 0 and fakeBags[0].items[7].stackCount == 12, "Sort never takes items out of a reserved slot")
+	ns.Reserve.toggleSlot(0, 6)
+	ns.Reserve.toggleSlot(0, 7)
+	expect(ns.Reserve.count() == 0, "Toggling again frees the slots")
+	C_Container.PickupContainerItem, C_Container.GetContainerItemInfo = plainPickup, plainInfo
+	for _, b in pairs(fakeBags) do for _, it in pairs(b.items) do it.isLocked = nil end end
+end
+
+-- 16. Reserved slots: no selling, disenchanting or banking from the bag window while the switch is on
+do
+	local function mk(id, n) return { itemID = id, stackCount = n, hyperlink = ITEM_DB[id][2], iconFileID = ITEM_DB[id][10], quality = ITEM_DB[id][3] } end
+	local errors, used, targeting, currentSpell, alt = {}, {}, false, nil, false
+	UIErrorsFrame = { AddMessage = function(_, m) errors[#errors + 1] = m end }
+	C_Container.UseContainerItem = function(b, s) used[#used + 1] = b .. ":" .. s end
+	SpellIsTargeting = function() return targeting end
+	C_Spell = { IsCurrentSpell = function(id) return currentSpell ~= nil and id == currentSpell end, GetSpellName = function() return "Disenchant" end }
+	IsAltKeyDown = function() return alt end
+	MerchantSellAllJunkButton = frameStub("MerchantSellAllJunkButton", UIParent)
+
+	fakeBags[0].items = { [1] = mk(99903, 1), [2] = mk(99903, 1), [3] = mk(2934, 1), [4] = mk(3670, 1) }
+	fakeBags[1].items = {}
+	BagForeverDB.autoSellJunk = false
+	ns.UI.showBags()
+	ns.UI.refreshBags(true)
+	local win = _G.BagForeverBagFrame
+	local slots = win._slotsByBag[0]
+	local function frame() ns.Reserve._watcher._OnUpdate(ns.Reserve._watcher, 0.02) end
+	local function covered(s) local c = slots[s]._reserveCover return c ~= nil and c:IsShown() end
+
+	-- Alt + click reserves a slot, again frees it
+	expect(win._reserveBtn and win._reserveBtn:IsShown(), "Bag window has the reserved slots switch")
+	expect(_G.BagForeverBankFrame._reserveBtn == nil, "Bank window has no reserved slots switch")
+	slots[1].IsMouseOver = function() return true end
+	slots[1]._OnEnter(slots[1])
+	frame()
+	alt = true
+	frame()
+	local mark
+	for _, f in ipairs(frames) do if rawget(f, "_target") == slots[1] and f ~= _G.BagForeverDummySlot then mark = f end end
+	expect(mark and mark:IsShown(), "Holding Alt over a slot shows the reserve cover")
+	mark.IsMouseOver = function() return true end
+	mark._OnClick(mark, "LeftButton")
+	expect(ns.Reserve.isReserved(0, 1) and slots[1]._reserveBadge and slots[1]._reserveBadge:IsShown(), "Alt + click reserves the slot and shows its padlock")
+	alt = false
+	frame()
+	expect(not mark:IsShown() and not covered(1), "Letting go of Alt uncovers the slot; a reserved slot works normally away from merchants")
+
+	-- Selling
+	fire("MERCHANT_SHOW")
+	frame()
+	expect(covered(1) and not covered(2), "At a merchant only the reserved slot is covered")
+	slots[1]._reserveCover._OnClick(slots[1]._reserveCover, "RightButton")
+	expect(#errors == 1 and errors[1]:find("Verdant Blade", 1, true) and errors[1]:find("satilamaz", 1, true) and #used == 0, "Right-click on it warns and sells nothing")
+	slots[1]._reserveCover._OnDragStart(slots[1]._reserveCover)
+	expect(#errors == 2 and not CursorHasItem(), "Dragging it to the merchant is refused too")
+	InRepairMode = function() return true end
+	slots[1]._reserveCover._OnClick(slots[1]._reserveCover, "LeftButton")
+	expect(#errors == 2 and CursorHasItem(), "The merchant's repair cursor still reaches the reserved item")
+	InRepairMode = function() return false end
+	ClearCursor()
+	win._reserveBtn._OnClick(win._reserveBtn, "LeftButton")
+	expect(BagForeverDB.reserveEnabled == false and not covered(1) and slots[1]._reserveBadge:IsShown(), "The switch turns protection off and keeps the slot marked")
+	win._reserveBtn._OnClick(win._reserveBtn, "LeftButton")
+	expect(BagForeverDB.reserveEnabled == true and covered(1), "The switch turns protection on again")
+	BagForeverDB.reserveSell = false
+	ns.Reserve.refresh()
+	expect(not covered(1), "Selling can be allowed in Settings on its own")
+	BagForeverDB.reserveSell = true
+	ns.Reserve.refresh()
+
+	-- Junk: auto-sell, Del Junk and Blizzard's "sell all junk" button
+	local junkCover
+	local function findJunkCover()
+		for _, f in ipairs(frames) do if rawget(f, "_parent") == MerchantSellAllJunkButton then junkCover = f end end
+		return junkCover ~= nil and junkCover:IsShown()
+	end
+	expect(not findJunkCover(), "Blizzard's sell-all-junk button stays free without reserved junk")
+	ns.Reserve.toggleSlot(0, 3)
+	expect(findJunkCover(), "It is covered while a reserved slot holds junk")
+	ns.Sort.sellAllJunk()
+	expect(#used == 1 and used[1] == "0:4", "Auto-sell skips the reserved gray item")
+	expect(#ns.Sort.listCheapJunk() == 0, "Del Junk skips the reserved gray item")
+	ns.Reserve.toggleSlot(0, 3)
+	expect(not findJunkCover() and #ns.Sort.listCheapJunk() == 1, "Freeing the slot lifts both")
+	fire("MERCHANT_CLOSED")
+	ns.UI.showBags()
+	frame()
+	expect(not covered(1), "Leaving the merchant uncovers the slot")
+
+	-- Disenchanting
+	targeting, currentSpell = true, 7418
+	frame()
+	expect(not covered(1), "Another enchant can still target the reserved item")
+	currentSpell = 13262
+	frame()
+	expect(covered(1) and not covered(2), "The Disenchant cursor covers only the reserved slot")
+	errors = {}
+	slots[1]._reserveCover._OnClick(slots[1]._reserveCover, "LeftButton")
+	expect(#errors == 1 and errors[1]:find("disenchant edilemez", 1, true), "Disenchanting a reserved item warns instead")
+	targeting, currentSpell = false, nil
+	frame()
+	expect(not covered(1), "Cancelling the spell uncovers the slot")
+
+	-- Bank and auction house
+	fire("BANKFRAME_OPENED")
+	ns.UI.showBags()
+	frame()
+	errors = {}
+	expect(covered(1), "At the bank the reserved slot is covered")
+	slots[1]._reserveCover._OnClick(slots[1]._reserveCover, "RightButton")
+	expect(#errors == 1 and errors[1]:find("bankaya konamaz", 1, true), "Putting a reserved item in the bank warns instead")
+	fire("BANKFRAME_CLOSED")
+	ns.UI.showBags()
+	fire("AUCTION_HOUSE_SHOW")
+	frame()
+	expect(covered(1), "The auction house counts as selling")
+	fire("AUCTION_HOUSE_CLOSED")
+	frame()
+	expect(not covered(1), "Closing the auction house uncovers the slot")
+
+	BagForeverDB.columns = 6
+	ns.UI.refreshBags(true)
+	local narrow = win._reserveBtn._w
+	BagForeverDB.columns = 10
+	ns.UI.refreshBags(true)
+	expect(narrow == 19 and win._reserveBtn._w == 22, "Toolbar buttons shrink in a 6-column window and grow back")
+
+	-- Sorting keeps the reserved slot first; Blizzard's own sort is refused
+	fakeBags[0].items = { [1] = mk(2934, 1), [2] = mk(99903, 1), [5] = mk(6948, 1) }
+	ns.Sort.run(false)
+	runTimers(5)
+	expect(slots[1]._pt[4] == 0 and slots[1]._pt[5] == 0, "Sort keeps the reserved slot at the front")
+	local before = nativeSortCalled
+	ns.Sort.run(false, true)
+	expect(nativeSortCalled == before, "Blizzard's sort is not used while reserved slots hold items")
+
+	InCombatLockdown = function() return true end
+	fire("MERCHANT_SHOW")
+	alt = true
+	frame()
+	ns.Reserve.toggleSlot(0, 1)
+	ns.Reserve.toggleSlot(0, 1)
+	alt = false
+	frame()
+	fire("MERCHANT_CLOSED")
+	expectNoCombatViolations("Reserved slot covers cause no protected calls in combat")
+	InCombatLockdown = function() return false end
+	fire("PLAYER_REGEN_ENABLED")
+	SlashCmdList["BAGFOREVER"]("rezerv kapat")
+	expect(BagForeverDB.reserveEnabled == false, "/bagf rezerv kapat turns protection off")
+	SlashCmdList["BAGFOREVER"]("reserve on")
+	ns.Reserve.toggleSlot(0, 1)
+	expect(ns.Reserve.count() == 0 and ns.Reserve.tooltip():find("0 slot", 1, true), "Tooltip counts the reserved slots")
+	ns.Reserve.onToggleClick()
+	expect(BagForeverDB.reserveEnabled == true and chatOut[#chatOut]:find("Alt", 1, true), "With nothing reserved the switch explains Alt + click")
+end
+
 print("SIM DONE")

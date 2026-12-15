@@ -1,0 +1,446 @@
+local ADDON, ns = ...
+local L = ns.L
+local Store = ns.Store
+
+-- Reserved slots: items in the bag slots the player marks can't be sold, disenchanted or put in the bank
+-- from the bag window.
+--
+-- Blizzard's item buttons do all three in one OnClick, which also drinks potions and equips gear. Replacing
+-- that script would taint those protected actions, so it is never touched. A plain button covers a reserved
+-- slot instead, and only while one of the three can happen; the rest of the time the slot works as usual.
+local Reserve = {}
+ns.Reserve = Reserve
+
+Reserve.atMerchant = false
+Reserve.atAuction = false
+
+local db
+local win              -- the bag window
+local toggleBtn        -- its padlock button
+local hoverBtn         -- the live slot the mouse entered last
+local markCover        -- takes the Alt + click that marks a slot
+local junkCover        -- covers Blizzard's "sell all junk" button
+local activeReason
+
+local DISENCHANT_SPELL = 13262
+local BADGE_TEX = "Interface\\AddOns\\BagForever\\Media\\Lock"
+
+local function isSecret(v)
+	return issecretvalue and issecretvalue(v)
+end
+
+local function playSound(kit)
+	local id = SOUNDKIT and SOUNDKIT[kit]
+	if id and PlaySound then pcall(PlaySound, id) end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Saved slots (per character: [bag * 1000 + slot] = true)
+
+local function savedSlots(create)
+	local _, _, ch = Store.current()
+	if not ch then return nil end
+	if type(ch.reserved) ~= "table" then
+		if not create then return nil end
+		ch.reserved = {}
+	end
+	return ch.reserved
+end
+
+function Reserve.isReserved(bag, slot)
+	local t = savedSlots(false)
+	return t ~= nil and t[bag * 1000 + slot] == true
+end
+
+-- True while the switch on the bag window is on and the slot is reserved.
+function Reserve.protects(bag, slot)
+	return db ~= nil and db.reserveEnabled ~= false and Reserve.isReserved(bag, slot)
+end
+
+function Reserve.count()
+	local t = savedSlots(false)
+	local n = 0
+	if t then
+		for _ in pairs(t) do n = n + 1 end
+	end
+	return n
+end
+
+local function eachReserved(fn)
+	local t = savedSlots(false)
+	if not t then return end
+	for code in pairs(t) do
+		if fn(math.floor(code / 1000), code % 1000) then return true end
+	end
+end
+
+function Reserve.hasProtectedItems()
+	if not db or db.reserveEnabled == false then return false end
+	return eachReserved(function(bag, slot)
+		return Store.getLiveContainerItem(bag, slot) ~= nil
+	end) or false
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- What could happen to an item on a click right now
+
+local function isDisenchanting()
+	local fn = (C_Spell and C_Spell.IsCurrentSpell) or IsCurrentSpell
+	if not fn then return false end
+	local ok, on = pcall(fn, DISENCHANT_SPELL)
+	if ok and not isSecret(on) and on then return true end
+	-- Same name, in case this client gives the spell another ID.
+	local nameFn = (C_Spell and C_Spell.GetSpellName) or GetSpellInfo
+	if not nameFn then return false end
+	local okN, name = pcall(nameFn, DISENCHANT_SPELL)
+	if okN and type(name) == "string" and not isSecret(name) and name ~= "" then
+		ok, on = pcall(fn, name)
+		if ok and not isSecret(on) and on then return true end
+	end
+	return false
+end
+
+function Reserve.reason()
+	if not db or db.reserveEnabled == false then return nil end
+	if SpellIsTargeting and SpellIsTargeting() then
+		-- The click goes to the spell, so nothing is sold or banked. Enchants and oils stay allowed.
+		return db.reserveDisenchant ~= false and isDisenchanting() and "disenchant" or nil
+	end
+	if db.reserveSell ~= false and (Reserve.atMerchant or Reserve.atAuction) then return "sell" end
+	if db.reserveBank ~= false and Store.atBank then return "bank" end
+	return nil
+end
+
+local function reasonText(reason)
+	if reason == "disenchant" then
+		return L("Rezerve slot: %s disenchant edilemez.", "Reserved slot: %s can't be disenchanted.")
+	elseif reason == "bank" then
+		return L("Rezerve slot: %s bankaya konamaz.", "Reserved slot: %s can't be put in the bank.")
+	end
+	return L("Rezerve slot: %s satılamaz.", "Reserved slot: %s can't be sold.")
+end
+
+local function showError(text)
+	if UIErrorsFrame and UIErrorsFrame.AddMessage then
+		UIErrorsFrame:AddMessage(ns.T(text), 1, 0.25, 0.2)
+	elseif ns.Print then
+		ns.Print(text)
+	end
+	playSound("IG_PLAYER_INVITE_DECLINE")
+end
+
+local function warn(btn, reason)
+	local info = btn._info
+	local name = info and info.name
+	if not name or name == "" then name = L("bu eşya", "this item") end
+	showError(string.format(reasonText(reason), name))
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Covers
+
+local function createGuardCover(btn)
+	local c = CreateFrame("Button", nil, btn)
+	c:SetAllPoints(btn)
+	c:SetFrameLevel((btn:GetFrameLevel() or 1) + 5)
+	c:RegisterForClicks("AnyUp")
+	c:RegisterForDrag("LeftButton")
+	c:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+
+	local function showTip(self)
+		hoverBtn = btn
+		if not GameTooltip then return end
+		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		if GameTooltip.SetBagItem then pcall(GameTooltip.SetBagItem, GameTooltip, btn._bag, btn._slot) end
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(ns.T(string.format(reasonText(activeReason), L("bu eşya", "this item"))), 1, 0.35, 0.3, true)
+		GameTooltip:AddLine(ns.T(L("Alt + tık: rezervi kaldır", "Alt + click: free this slot")), 0.6, 0.6, 0.6)
+		GameTooltip:Show()
+	end
+	c:SetScript("OnEnter", showTip)
+	c:SetScript("OnLeave", function()
+		if GameTooltip then GameTooltip:Hide() end
+	end)
+	c:SetScript("OnClick", function(_, button)
+		local info = btn._info
+		-- The merchant's "repair one item" cursor repairs whatever is picked up, so let that through.
+		if button == "LeftButton" and activeReason == "sell" and InRepairMode and InRepairMode() then
+			local pickup = (C_Container and C_Container.PickupContainerItem) or PickupContainerItem
+			if pickup then pcall(pickup, btn._bag, btn._slot) end
+			return
+		end
+		-- Shift + click still links the item in chat, Ctrl + click still opens the dressing room.
+		if info and info.link and IsModifiedClick and IsModifiedClick() and HandleModifiedItemClick then
+			local ok, handled = pcall(HandleModifiedItemClick, info.link)
+			if ok and handled then return end
+		end
+		warn(btn, activeReason)
+	end)
+	c:SetScript("OnDragStart", function() warn(btn, activeReason) end)
+	c:SetScript("OnReceiveDrag", function() warn(btn, activeReason) end)
+	btn._reserveCover = c
+	return c
+end
+
+local function updateGuardCover(btn)
+	local want = activeReason and btn.hasItem and not btn._cached and Reserve.isReserved(btn._bag, btn._slot)
+	local c = btn._reserveCover
+	if want then
+		c = c or createGuardCover(btn)
+		c:Show()
+	elseif c then
+		c:Hide()
+	end
+end
+
+-- Blizzard's own "sell all junk" button (WoW Forever) would sell gray items in reserved slots too.
+local function updateJunkCover()
+	local target = MerchantSellAllJunkButton
+	local want = false
+	if target and activeReason == "sell" and Reserve.atMerchant then
+		want = eachReserved(function(bag, slot)
+			local itemID, _, _, _, quality = Store.getLiveContainerItem(bag, slot)
+			return itemID and quality == 0
+		end) or false
+	end
+	if want and not junkCover then
+		junkCover = CreateFrame("Button", nil, target)
+		junkCover:SetAllPoints(target)
+		junkCover:SetFrameLevel((target:GetFrameLevel() or 1) + 5)
+		junkCover:RegisterForClicks("AnyUp")
+		local function text()
+			return L("Rezerve bir slotta çöp eşya var, toplu satış onu da satardı.",
+				"A reserved slot holds a junk item; selling all junk would sell it too.")
+		end
+		junkCover:SetScript("OnClick", function() showError(text()) end)
+		junkCover:SetScript("OnEnter", function(self)
+			if not GameTooltip then return end
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine(ns.T(text()), 1, 0.35, 0.3, true)
+			GameTooltip:Show()
+		end)
+		junkCover:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	end
+	if junkCover then junkCover:SetShown(want) end
+end
+
+-- An item picked up from a reserved slot just before the merchant or bank opened goes back to its slot.
+local function dropReservedCursorItem()
+	if not (CursorHasItem and CursorHasItem() and ClearCursor and C_Cursor and C_Cursor.GetCursorItem) then return end
+	local ok, loc = pcall(C_Cursor.GetCursorItem)
+	if not ok or not loc or not loc.GetBagAndSlot then return end
+	local okB, bag, slot = pcall(loc.GetBagAndSlot, loc)
+	if okB and bag and slot and Reserve.protects(bag, slot) then pcall(ClearCursor) end
+end
+
+local function updateCovers()
+	if win and win._slotsByBag then
+		for _, map in pairs(win._slotsByBag) do
+			for _, btn in pairs(map) do updateGuardCover(btn) end
+		end
+	end
+	updateJunkCover()
+end
+
+-- Works out again whether reserved slots need their covers. Runs on every frame while the bags are open, so
+-- a click can never come between "the spell cursor is up" and the cover.
+function Reserve.update(force)
+	local reason = Reserve.reason()
+	if reason == activeReason and not force then return end
+	local started = reason and reason ~= activeReason and reason ~= "disenchant"
+	activeReason = reason
+	if started then dropReservedCursorItem() end
+	updateCovers()
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Alt + click marks a slot
+
+local function canMark(btn)
+	if not btn or btn._cached or not btn:IsVisible() then return false end
+	local _, family = Store.getBagFreeSlots(btn._bag)
+	return ns.getBagKind(btn._bag, family) ~= "key"
+end
+
+function Reserve.toggleSlot(bag, slot)
+	local t = savedSlots(true)
+	if not t then return end
+	local code = bag * 1000 + slot
+	t[code] = (not t[code]) or nil
+	playSound(t[code] and "IG_MAINMENU_OPTION_CHECKBOX_ON" or "IG_MAINMENU_OPTION_CHECKBOX_OFF")
+	Reserve.update(true)
+	if ns.UI and ns.UI.refreshBags then ns.UI.refreshBags(false) end
+end
+
+local function showMarkTip(self)
+	local btn = self._target
+	if not btn then return end
+	local on = Reserve.isReserved(btn._bag, btn._slot)
+	if self._tint then
+		if on then self._tint:SetColorTexture(1, 0.3, 0.2, 0.30) else self._tint:SetColorTexture(0.3, 1, 0.4, 0.30) end
+	end
+	if not GameTooltip then return end
+	GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+	GameTooltip:AddLine(ns.T(on and L("Tıkla: rezervi kaldır", "Click: free this slot")
+		or L("Tıkla: bu slotu rezerve et", "Click: reserve this slot")), 1, 0.82, 0)
+	GameTooltip:Show()
+end
+
+local function ensureMarkCover()
+	if markCover then return markCover end
+	markCover = CreateFrame("Button", nil, win)
+	markCover:RegisterForClicks("AnyUp")
+	local tint = markCover:CreateTexture(nil, "OVERLAY")
+	tint:SetAllPoints()
+	markCover._tint = tint
+	markCover:SetScript("OnShow", showMarkTip)
+	markCover:SetScript("OnEnter", showMarkTip)
+	markCover:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	markCover:SetScript("OnHide", function(self) self._target = nil end)
+	markCover:SetScript("OnClick", function(self)
+		local btn = self._target
+		if not btn then return end
+		Reserve.toggleSlot(btn._bag, btn._slot)
+		showMarkTip(self)
+	end)
+	markCover:Hide()
+	return markCover
+end
+
+local function updateMarkCover()
+	local alt = IsAltKeyDown and IsAltKeyDown() and not (CursorHasItem and CursorHasItem())
+	if markCover and markCover:IsShown() then
+		if not alt or not markCover:IsMouseOver() then markCover:Hide() end
+	elseif alt and hoverBtn and hoverBtn:IsMouseOver() and canMark(hoverBtn) then
+		local c = ensureMarkCover()
+		c._target = hoverBtn
+		c:SetParent(hoverBtn)
+		c:ClearAllPoints()
+		c:SetAllPoints(hoverBtn)
+		c:SetFrameLevel((hoverBtn:GetFrameLevel() or 1) + 8)
+		c:Show()
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Called by the bag window
+
+function Reserve.onSlotEnter(btn)
+	-- The bank window shares the slot buttons' code, but only bag slots can be reserved.
+	local map = win and win._slotsByBag and win._slotsByBag[btn._bag]
+	if map and map[btn._slot] == btn then hoverBtn = btn end
+end
+
+function Reserve.onBagsRefreshed()
+	Reserve.updateButton()
+	if activeReason or junkCover then updateJunkCover() end
+end
+
+-- Padlock badge and cover of one slot; runs whenever the bag window refreshes the slot.
+function Reserve.updateSlot(btn)
+	local reserved = (not btn._cached) and Reserve.isReserved(btn._bag, btn._slot)
+	local badge = btn._reserveBadge
+	if reserved and not badge then
+		badge = btn:CreateTexture(nil, "ARTWORK", nil, 4)
+		badge:SetSize(15, 15)
+		badge:SetPoint("TOPRIGHT", -1, -1)
+		badge:SetTexture(BADGE_TEX)
+		btn._reserveBadge = badge
+	end
+	if badge then
+		badge:SetShown(reserved)
+		if reserved then
+			local on = db and db.reserveEnabled ~= false
+			badge:SetDesaturated(not on)
+			badge:SetAlpha(on and 1 or 0.55)
+		end
+	end
+	if btn._reserveCover or (reserved and activeReason) then updateGuardCover(btn) end
+end
+
+function Reserve.updateButton()
+	if not toggleBtn then return end
+	local on = db and db.reserveEnabled ~= false
+	if toggleBtn._tex then
+		toggleBtn._tex:SetDesaturated(not on)
+		toggleBtn._tex:SetAlpha(on and 1 or 0.6)
+	end
+	if toggleBtn._border then
+		if on and Reserve.count() > 0 then
+			toggleBtn._border:SetVertexColor(1.0, 0.85, 0.35)
+		else
+			toggleBtn._border:SetVertexColor(1, 1, 1)
+		end
+	end
+end
+
+local function howToMark()
+	return L("Alt tuşuna basılı tutup bir slota tıkla: rezerve et / kaldır", "Hold Alt and click a slot: reserve or free it")
+end
+
+function Reserve.tooltip()
+	local on = db and db.reserveEnabled ~= false
+	local blocked = {}
+	if db and db.reserveSell ~= false then blocked[#blocked + 1] = L("satılamaz", "sold") end
+	if db and db.reserveDisenchant ~= false then blocked[#blocked + 1] = L("disenchant edilemez", "disenchanted") end
+	if db and db.reserveBank ~= false then blocked[#blocked + 1] = L("bankaya konamaz", "put in the bank") end
+	local what
+	if #blocked == 0 then
+		what = L("Ayarlarda hiçbir koruma seçili değil.", "No protection is chosen in Settings.")
+	else
+		what = L("Rezerve slottaki eşya: ", "Items in reserved slots can't be: ") .. table.concat(blocked, ", ")
+	end
+	local state = on and ("|cff55ff77" .. L("Açık", "On") .. "|r") or ("|cffff6655" .. L("Kapalı", "Off") .. "|r")
+	return what .. "\n" .. howToMark() .. "\n"
+		.. string.format(L("Tıkla: korumayı aç / kapat (Şu an: %s, %d slot)", "Click: turn protection on / off (Now: %s, %d slots)"),
+			state, Reserve.count())
+end
+
+function Reserve.setEnabled(on)
+	if not db then return end
+	db.reserveEnabled = on and true or false
+	playSound(on and "IG_MAINMENU_OPTION_CHECKBOX_ON" or "IG_MAINMENU_OPTION_CHECKBOX_OFF")
+	if ns.Print then
+		ns.Print(L("Rezerve slot koruması: ", "Reserved slot protection: ")
+			.. (on and L("Açık", "On") or L("Kapalı", "Off"))
+			.. ((on and Reserve.count() == 0) and (". " .. howToMark()) or ""))
+	end
+	Reserve.refresh()
+end
+
+-- The padlock button. With no slot reserved yet there is nothing to switch off, so it explains how to start.
+function Reserve.onToggleClick()
+	if not db then return end
+	Reserve.setEnabled(Reserve.count() == 0 or db.reserveEnabled == false)
+end
+
+function Reserve.refresh()
+	Reserve.update(true)
+	Reserve.updateButton()
+	if ns.UI and ns.UI.refreshBags then ns.UI.refreshBags(false) end
+end
+
+function Reserve.attach(bagWin, btn)
+	win, toggleBtn = bagWin, btn
+	-- Child of the window: it only runs while the bags are open.
+	local watcher = CreateFrame("Frame", nil, bagWin)
+	watcher:SetScript("OnUpdate", function()
+		Reserve.update(false)
+		updateMarkCover()
+	end)
+	watcher:SetScript("OnHide", function()
+		if markCover then markCover:Hide() end
+		hoverBtn = nil
+	end)
+	Reserve._watcher = watcher
+end
+
+-- Core tells when a merchant or the auction house opens and closes (one handler per event lives there).
+function Reserve.setOpen(field, open)
+	Reserve[field] = open and true or false
+	Reserve.update(false)
+end
+
+function Reserve.init(savedDb)
+	db = savedDb
+end

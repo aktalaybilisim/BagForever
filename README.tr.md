@@ -40,6 +40,7 @@ Bag Forever çantalarını tek pencerede, bankanı ayrı bir pencerede toplar ve
 
 ### Düzenleme, çöp ve loot
 - **Düzenleme:** tek tıkla eşyalar türüne göre dizilir, yarım yığınlar birleşir, gri çöpler en alta iner. Eşyaları yine istediğin yere sürükleyebilirsin. Düzenleme düğmesine sağ tıklamak görsel sıralamayı açar ya da kapatır.
+- **Rezerve slotlar:** Alt'a basılı tutup bir slota tıkla, slot rezerve olur. Rezerve slottaki eşya çanta penceresinden satılamaz, disenchant edilemez ve bankaya konamaz; bunun yerine uyarı çıkar. Asma kilit düğmesi korumayı açıp kapatır, neyin engelleneceğini Ayarlar'dan seçersin.
 - **Çöp satışı ve otomatik onarım:** satıcıyı açınca bütün gri eşyaları satar ve/veya ekipmanı otomatik onarır (ikisi de sen açana kadar kapalı).
 - **Del Junk:** fiyat sınırının (0c ile 10s arası, `/bagf fiyat` ile istediğin değer) altındaki en ucuz gri eşyayı siler, her tıkta bir eşya.
 - **Smart Loot** (sen açana kadar kapalı): fiyat sınırının altındaki gri eşyalar loot sırasında cesette kalır. Hepsini almak için Shift'e basılı tut. Loot penceresi ardından kendiliğinden kapanabilir.
@@ -59,6 +60,7 @@ Bag Forever yalnızca gri eşyaları satar ve siler, görev eşyalarına hiç do
 | `/bagf <eşya adı>` | | Bütün karakterlerdeki adetleri sohbete yaz |
 | `/bagf gold` | `altin` | Her karakterin altınını yaz |
 | `/bagf sort` | `duzenle` | Çantayı düzenle (banka için `/bagf duzenle banka`) |
+| `/bagf reserve on\|off` | `rezerv ac\|kapat` | Rezerve slot korumasını aç ya da kapat |
 | `/bagf deljunk` | `copsil` | Fiyat sınırının altındaki en ucuz gri eşyayı sil |
 | `/bagf questclean` | `gorevtemizle` | Eski / tamamlanmış görev eşyası temizleme penceresini aç |
 | `/bagf price 1s` | `fiyat` | Del Junk ve Smart Loot için fiyat sınırını ayarla |

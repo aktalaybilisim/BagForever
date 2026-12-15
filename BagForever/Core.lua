@@ -647,6 +647,12 @@ local function onSlash(raw)
 		end
 		Print(L("Satıcıda otomatik onarım: ", "Auto-repair at vendor: ")
 			.. (db.autoRepair and L("Açık", "On") or L("Kapalı", "Off")))
+	elseif cmd == "reserve" or cmd == "rezerv" or cmd == "rezerve" then
+		if ns.Reserve and ns.Reserve.setEnabled then
+			local on = not db.reserveEnabled
+			if rest == "on" or rest == "ac" then on = true elseif rest == "off" or rest == "kapat" then on = false end
+			ns.Reserve.setEnabled(on)
+		end
 	elseif cmd == "options" or cmd == "config" or cmd == "ayar" or cmd == "settings" then
 		if ns.UI and ns.UI.toggleSettings then ns.UI.toggleSettings() end
 	elseif cmd == "lang" or cmd == "dil" then
@@ -684,8 +690,8 @@ local function onSlash(raw)
 		if ns.UI and ns.UI.resetPositions then ns.UI.resetPositions() end
 		Print(L("Pencere konumları sıfırlandı.", "Window positions reset."))
 	elseif cmd == "help" or cmd == "yardim" then
-		Print(L("/bagf — çanta | /bagf bank — banka | /bagf posta — posta kutusu & kalan gün | /bagf gorevtemizle — eski görev eşyaları | /bagf sort — düzenle | /bagf copsil — ucuz çöp sil | /bagf loot — akıllı loot | /bagf fiyat 1s — eşik | /bagf ara [isim] | /bagf gold | /bagf lang tr|en",
-			"/bagf — bags | /bagf bank — bank | /bagf mail — mailbox & days left | /bagf questclean — stale quest items | /bagf sort — sort | /bagf deljunk — delete cheap junk | /bagf loot — smart loot | /bagf price 1s — limit | /bagf search [name] | /bagf gold | /bagf lang tr|en"))
+		Print(L("/bagf — çanta | /bagf bank — banka | /bagf posta — posta kutusu & kalan gün | /bagf gorevtemizle — eski görev eşyaları | /bagf sort — düzenle | /bagf rezerv — rezerve slot koruması | /bagf copsil — ucuz çöp sil | /bagf loot — akıllı loot | /bagf fiyat 1s — eşik | /bagf ara [isim] | /bagf gold | /bagf lang tr|en",
+			"/bagf — bags | /bagf bank — bank | /bagf mail — mailbox & days left | /bagf questclean — stale quest items | /bagf sort — sort | /bagf reserve — reserved slot protection | /bagf deljunk — delete cheap junk | /bagf loot — smart loot | /bagf price 1s — limit | /bagf search [name] | /bagf gold | /bagf lang tr|en"))
 	else
 		-- Any other text searches directly across all characters in chat!
 		Core.printSearch(clean)
@@ -728,6 +734,7 @@ on("PLAYER_LOGIN", function()
 
 	Store.init(db)
 	if ns.QuestClean and ns.QuestClean.init then ns.QuestClean.init(db) end
+	if ns.Reserve and ns.Reserve.init then ns.Reserve.init(db) end
 	if ns.Sort and ns.Sort.init then ns.Sort.init(db) end
 	if ns.Tooltip and ns.Tooltip.init then ns.Tooltip.init(db) end
 	installOverrides()
@@ -752,6 +759,7 @@ on("PLAYER_LOGIN", function()
 
 	on("BANKFRAME_OPENED", function()
 		Store.atBank = true
+		if ns.Reserve and ns.Reserve.update then ns.Reserve.update(false) end
 		Store.scanBank()
 		local bypass = bankBypassNow()
 		local r, ck = Store.current()
@@ -778,9 +786,16 @@ on("PLAYER_LOGIN", function()
 	on("BANK_TABS_CHANGED", onBankBagSlotsChanged)
 	on("BANK_TAB_SETTINGS_UPDATED", onBankBagSlotsChanged)
 	on("BANK_BAG_SLOT_FLAGS_UPDATED", onBankBagSlotsChanged)
+	local function setReserveOpen(field, open)
+		if ns.Reserve and ns.Reserve.setOpen then ns.Reserve.setOpen(field, open) end
+	end
+	on("AUCTION_HOUSE_SHOW", function() setReserveOpen("atAuction", true) end)
+	on("AUCTION_HOUSE_CLOSED", function() setReserveOpen("atAuction", false) end)
+
 	on("BANKFRAME_CLOSED", function()
 		if Store.atBank then Store.scanBank() end
 		Store.atBank = false
+		if ns.Reserve and ns.Reserve.update then ns.Reserve.update(false) end
 		Core.bankBypass = false
 		log("BANKFRAME_CLOSED")
 		if ns.UI and ns.UI.onBankClosed then ns.UI.onBankClosed() end
@@ -861,12 +876,14 @@ on("PLAYER_LOGIN", function()
 
 	-- Auto-open / auto-close convenience hooks (only outside combat)
 	on("MERCHANT_SHOW", function()
+		setReserveOpen("atMerchant", true)
 		if ns.UI and ns.UI.viewCurrent then ns.UI.viewCurrent() end
 		if db.replaceBags and db.autoOpenAtVendor and ns.UI and ns.UI.showBags then ns.UI.showBags() end
 		if db.autoSellJunk and ns.Sort and ns.Sort.sellAllJunk then ns.Sort.sellAllJunk() end
 		if db.autoRepair and ns.Sort and ns.Sort.repairAll then ns.Sort.repairAll() end
 	end)
 	on("MERCHANT_CLOSED", function()
+		setReserveOpen("atMerchant", false)
 		if db.replaceBags and db.autoOpenAtVendor and ns.UI and ns.UI.hideBags then ns.UI.hideBags() end
 	end)
 	on("MAIL_SHOW", function()

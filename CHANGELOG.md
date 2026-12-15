@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Reserved slots:** hold Alt and click a bag slot to reserve it; it gets a small padlock. An item in a reserved slot can't be sold (merchant or auction house), disenchanted or put in the bank from the bag window: the click does nothing and a red message says why. You can still enchant and repair it, and away from merchants, the auction house and the bank the slot works as usual.
+  - The new padlock button on the bag window turns the protection on and off and keeps your marked slots. Settings choose which of the three are blocked. `/bagf reserve on|off` (`/bagf rezerv`) does the same as the button.
+  - Auto-sell junk, Del Junk and the quest item cleanup skip reserved slots, and Blizzard's own "sell all junk" button is blocked while a reserved slot holds a gray item.
+  - Reserved slots are saved per character and stay at the front when you sort.
+- **Sort fills part stacks completely:** one click now leaves at most one part stack of each item. Before, it stopped early while the server still held slots locked after a move (7 + 16 + 7 ended as 20 + 3 + 7), and after 20 moves. Part stacks in a profession or reagent bag are filled first, and the same item in a normal bag now joins them.
+
 ## 0.4.0
 
 - **Completed & stale quest item detector (`QuestClean.lua`):** 3-layer detection identifies leftover quest items whose quests are already completed or no longer in your quest log:

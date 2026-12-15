@@ -13,6 +13,7 @@
 Data.lua
 Parser.lua
 Store.lua
+Reserve.lua
 QuestClean.lua
 Sort.lua
 Tooltip.lua
