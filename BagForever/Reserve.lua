@@ -23,7 +23,11 @@ local junkCover        -- covers Blizzard's "sell all junk" button
 local activeReason
 
 local DISENCHANT_SPELL = 13262
-local BADGE_TEX = "Interface\\AddOns\\BagForever\\Media\\Lock"
+-- Closed padlocks while protection is on, open ones while it is off.
+local BUTTON_ON = "Interface\\AddOns\\BagForever\\Media\\Reserve"
+local BUTTON_OFF = "Interface\\AddOns\\BagForever\\Media\\ReserveOff"
+local BADGE_ON = "Interface\\AddOns\\BagForever\\Media\\Lock"
+local BADGE_OFF = "Interface\\AddOns\\BagForever\\Media\\LockOpen"
 
 local function isSecret(v)
 	return issecretvalue and issecretvalue(v)
@@ -342,17 +346,15 @@ function Reserve.updateSlot(btn)
 	local badge = btn._reserveBadge
 	if reserved and not badge then
 		badge = btn:CreateTexture(nil, "ARTWORK", nil, 4)
-		badge:SetSize(15, 15)
-		badge:SetPoint("TOPRIGHT", -1, -1)
-		badge:SetTexture(BADGE_TEX)
+		badge:SetSize(18, 18)
+		badge:SetPoint("TOPRIGHT", 0, 0)
 		btn._reserveBadge = badge
 	end
 	if badge then
 		badge:SetShown(reserved)
 		if reserved then
 			local on = db and db.reserveEnabled ~= false
-			badge:SetDesaturated(not on)
-			badge:SetAlpha(on and 1 or 0.55)
+			badge:SetTexture(on and BADGE_ON or BADGE_OFF)
 		end
 	end
 	if btn._reserveCover or (reserved and activeReason) then updateGuardCover(btn) end
@@ -362,8 +364,7 @@ function Reserve.updateButton()
 	if not toggleBtn then return end
 	local on = db and db.reserveEnabled ~= false
 	if toggleBtn._tex then
-		toggleBtn._tex:SetDesaturated(not on)
-		toggleBtn._tex:SetAlpha(on and 1 or 0.6)
+		toggleBtn._tex:SetTexture(on and BUTTON_ON or BUTTON_OFF)
 	end
 	if toggleBtn._border then
 		if on and Reserve.count() > 0 then
@@ -420,8 +421,20 @@ function Reserve.refresh()
 	if ns.UI and ns.UI.refreshBags then ns.UI.refreshBags(false) end
 end
 
+-- While the mouse is over the padlock button, the reserved slots light up like a bag's slots do from the bag bar.
+local function lightReserved(on)
+	eachReserved(function(bag, slot)
+		local btn = win._slotsByBag and win._slotsByBag[bag] and win._slotsByBag[bag][slot]
+		if btn and btn._focusTex then
+			btn._focusTex:SetShown(not btn._cached and (on or win._focusedBag == bag))
+		end
+	end)
+end
+
 function Reserve.attach(bagWin, btn)
 	win, toggleBtn = bagWin, btn
+	btn:HookScript("OnEnter", function() lightReserved(true) end)
+	btn:HookScript("OnLeave", function() lightReserved(false) end)
 	-- Child of the window: it only runs while the bags are open.
 	local watcher = CreateFrame("Frame", nil, bagWin)
 	watcher:SetScript("OnUpdate", function()

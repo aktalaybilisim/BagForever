@@ -11,8 +11,10 @@ Outputs:
     BagForever/Media/Logo.tga       128x128 in-game icon (emblem only)
     media/icon_preview.png          256x256 zoomed icon preview
     BagForever/Media/Sort.tga       64x64 sort button icon
-    BagForever/Media/Reserve.tga    64x64 reserved slots button icon
+    BagForever/Media/Reserve.tga    64x64 reserved slots button: closed padlock, protection on
+    BagForever/Media/ReserveOff.tga 64x64 the same button with an open padlock, protection off
     BagForever/Media/Lock.tga       64x64 padlock badge on reserved slots (transparent)
+    BagForever/Media/LockOpen.tga   64x64 the badge while protection is off (transparent)
 """
 import math
 import os
@@ -466,23 +468,30 @@ def make_sort_icon():
 
 
 # ---------------- 64x64 Reserved slots (padlock) icons ----------------
-def draw_padlock(im, cx, top, scale, outline):
-    """Golden padlock. `top` is the top of the shackle, `outline` the dark rim in pixels."""
+def draw_padlock(im, cx, top, scale, outline, opened=False):
+    """Golden padlock. `top` is the top of the shackle, `outline` the dark rim in pixels. Opened: the shackle is
+    swung out to the left, with only its right leg still in the body."""
     draw = ImageDraw.Draw(im)
     dark = (30, 16, 4, 255)
     w, h = 132 * scale, 104 * scale          # body
     sw, sh, st = 88 * scale, 84 * scale, 22 * scale  # shackle width, height, thickness
+    sx = cx  # middle of the shackle
+    if opened:
+        cx += 34 * scale
+        sx = cx - 78 * scale
     bx0, bx1 = cx - w / 2, cx + w / 2
     by0 = top + sh - 6 * scale
     by1 = by0 + h
 
     def shackle(grow_by, fill, thick):
-        x0, x1 = cx - sw / 2 - grow_by, cx + sw / 2 + grow_by
+        x0, x1 = sx - sw / 2 - grow_by, sx + sw / 2 + grow_by
         y0 = top - grow_by
         r = (x1 - x0) / 2
         draw.arc([x0, y0, x1, y0 + 2 * r], 180, 360, fill=fill, width=round(thick))
         for x in (x0, x1 - thick):
-            draw.rectangle([x, y0 + r - 1, x + thick, by0 + 8 * scale], fill=fill)
+            free = opened and x == x0  # this leg hangs in the air
+            end = by0 - 14 * scale + grow_by if free else by0 + 8 * scale
+            draw.rectangle([x, y0 + r - 1, x + thick, end], fill=fill)
 
     shackle(outline, dark, st + 2 * outline)
     shackle(0, (206, 204, 198, 255), st)
@@ -503,25 +512,29 @@ def draw_padlock(im, cx, top, scale, outline):
                   (cx - 11 * scale, ky + 34 * scale)], fill=dark)
 
 
-def make_reserve_icon():
+def make_reserve_icon(opened=False):
+    """Closed padlock on green: protection on. Open padlock on red: off."""
     size = 256
-    im = Image.new("RGBA", (size, size), (14, 20, 14, 255))
+    a, b = ((34, 72, 36), (10, 18, 12)) if not opened else ((104, 30, 24), (30, 10, 8))
+    im = Image.new("RGBA", (size, size))
     px = im.load()
     for y in range(size):
         for x in range(size):
             d = min(1.0, math.hypot(x - 128, y - 118) / 150.0)
-            px[x, y] = (round(34 * (1 - d) + 10 * d), round(72 * (1 - d) + 18 * d), round(36 * (1 - d) + 12 * d), 255)
-    draw_padlock(im, 128, 38, 1.04, 8)
+            px[x, y] = tuple(round(i * (1 - d) + j * d) for i, j in zip(a, b)) + (255,)
+    draw_padlock(im, 128, 38, 1.04, 8, opened)
     return im.resize((64, 64), Image.LANCZOS)
 
 
-def make_lock_badge():
+def make_lock_badge(opened=False):
     im = Image.new("RGBA", (256, 256), (30, 16, 4, 0))
-    draw_padlock(im, 128, 26, 1.12, 16)
+    draw_padlock(im, 128, 26, 1.12, 16, opened)
     return im.resize((64, 64), Image.LANCZOS)
 
 
 write_tga(os.path.join(ROOT, "BagForever", "Media", "Sort.tga"), make_sort_icon())
 write_tga(os.path.join(ROOT, "BagForever", "Media", "Reserve.tga"), make_reserve_icon())
+write_tga(os.path.join(ROOT, "BagForever", "Media", "ReserveOff.tga"), make_reserve_icon(True))
 write_tga(os.path.join(ROOT, "BagForever", "Media", "Lock.tga"), make_lock_badge())
-print("Generated BagForever logos, Logo.tga, Sort.tga, Reserve.tga and Lock.tga")
+write_tga(os.path.join(ROOT, "BagForever", "Media", "LockOpen.tga"), make_lock_badge(True))
+print("Generated BagForever logos, Logo.tga, Sort.tga, and the padlocks Reserve, ReserveOff, Lock, LockOpen")

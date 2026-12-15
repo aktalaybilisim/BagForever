@@ -1220,10 +1220,19 @@ do
 	expect(#errors == 2 and CursorHasItem(), "The merchant's repair cursor still reaches the reserved item")
 	InRepairMode = function() return false end
 	ClearCursor()
+	local art = {}
+	win._reserveBtn._tex.SetTexture = function(_, t) art.button = t:match("[^\\]+$") end
+	slots[1]._reserveBadge.SetTexture = function(_, t) art.badge = t:match("[^\\]+$") end
 	win._reserveBtn._OnClick(win._reserveBtn, "LeftButton")
 	expect(BagForeverDB.reserveEnabled == false and not covered(1) and slots[1]._reserveBadge:IsShown(), "The switch turns protection off and keeps the slot marked")
+	expect(art.button == "ReserveOff" and art.badge == "LockOpen", "Off: the button and the marked slots show an open padlock")
 	win._reserveBtn._OnClick(win._reserveBtn, "LeftButton")
 	expect(BagForeverDB.reserveEnabled == true and covered(1), "The switch turns protection on again")
+	expect(art.button == "Reserve" and art.badge == "Lock", "On: both show a closed padlock")
+	win._reserveBtn._OnEnter(win._reserveBtn)
+	expect(slots[1]._focusTex:IsShown() and not slots[2]._focusTex:IsShown(), "Pointing at the padlock button lights up the reserved slots only")
+	win._reserveBtn._OnLeave(win._reserveBtn)
+	expect(not slots[1]._focusTex:IsShown(), "Their light goes out when the mouse leaves the button")
 	BagForeverDB.reserveSell = false
 	ns.Reserve.refresh()
 	expect(not covered(1), "Selling can be allowed in Settings on its own")
