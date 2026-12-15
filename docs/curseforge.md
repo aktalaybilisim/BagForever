@@ -1,85 +1,329 @@
 # Bag Forever
 
-**All your bags in one window, and every item on every character one search away.** For WoW Forever (1.60.1) and WoW Classic Era (1.15.9).
+**All your bags in one window, and every item on every character one search away.** For WoW Forever (1.60.1) and WoW
+Classic Era (1.15.9).
 
-Bag Forever puts your bags in one window and your bank in another using Blizzard's own native WoW interface art, and remembers what each of your characters carries: bags, bank, equipped gear, mail (with live expiry timers) and gold. Hover an item to see who has it, search across all your characters at once, clean up leftover quest items safely, or inspect your bank and alts from anywhere.
+![Bag Forever](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/01_hero.jpg)
 
-## What it does
+Press your bag key and all your bags are one window. Bag Forever also remembers what each of your characters has: bags,
+bank, worn gear, mail and gold. So you can look into your bank from the middle of a zone, and into another character's
+bags without logging in.
 
-- **One bag window**: all your bags in one grid, with quality borders, crisp native `!` markers on unread quest starters, soft yellow mist on active quest items, subtle golden glow on newly acquired items, `BoE` / `BoU` corner badges on unbound gear, and a smart search box (supports English & Turkish tags like `boe`, `bound`, `new`, `quest`, `oldquest`, `donequest`, `junk`, `green`, `blue`, `epic`, `equip`, `reagent`, `>50s`, and `!` exclusions). The bag bar at the bottom shows each bag's free slots; click a bag to filter, drag it or Shift + right-click it to swap or remove it. The Keyring opens from the bar too.
-- **Color-coded profession & specialty bags**: Herb, Mining, Skinning / Leatherworking (including WoW Forever's Apprentice gathering satchels), Soul, Enchanting, Engineering, Gem, Inscription, Fishing, Cooking, Quiver, Ammo, Reagent, and Keyring bags each get distinct slot tints, colored dividers, and separate free-slot badges in the footer so profession space is never mistaken for normal bag space.
-- **Completed & stale quest item cleanup**: 3-layer detection (WoW Quest Log API + optional `QuestieDB` / `Questie` bridge + active objective scan) marks leftover quest items from completed or abandoned quests with a red/orange `×` and tooltip quest name, while protecting quest rewards, permanent utilities & keys (*Goblin Transponder*, *Cenarion Beacon*, *Scepter of Celebras*, *Mallet of Zul'Farrak*, dungeon keys, usable tools), repeatable quests, and unread quest starters. Open the safe cleanup window from the contextual **`Quest (N)`** button or `/bagf questclean` — every deletion asks for a Blizzard-style confirmation popup, and any item can be permanently protected via **Keep**.
-- **Bank anywhere (with WoW Forever `C_Bank` & Classic Era support)**: at the banker the bank window is live; anywhere else it shows what was there on your last visit. Unpurchased bank bag slots display the exact gold price in tooltips and enable the **Buy Slot** button, opening a Blizzard-style confirmation dialog before purchase. Hold Shift when talking to the banker to open Blizzard's own bank window instead.
-- **All your characters**: bags, bank, equipped gear, inbox mail (with live expiry countdowns and attached gold), mail you sent to your alts, and gold are remembered for every character. Open any alt's bags, bank or mailbox from the Characters and Mail buttons.
-- **Mailbox viewer & live countdowns**: click the envelope button or type `/bagf mail` to inspect one character's or all characters' cached mailboxes, sorted soonest expiring first. Tooltips, search and chat show how many days remain and whether expired mail returns to the sender or is deleted; a red alert dot and login notice warn when mail expires within 3 days.
-- **Counts in tooltips**: hover an item in your bags, a quest, a trade skill or a chat link to see how many each character has, where (including remaining mail days), and the total.
-- **Search All Characters**: type an item name, `#ID`, or filter tag and see every match with its count on each character. Click a row to open it on that character, Shift + click to link it in chat. `/bagf silk` prints the same in chat.
-- **Gold**: hover your gold to see every character's gold (plus uncollected gold waiting in mail) and the total.
-- **Instant zero-lag sort**: one click visually groups items by type with gray junk separated at the bottom and merges partial stacks only (no full-bag shuffling). You can still drag items wherever you want.
-- **Junk & auto-repair**: optionally sell all gray items and/or repair gear automatically when you open a vendor (both off until you turn them on), plus a **Del Junk** button that deletes your cheapest gray item below a price limit you pick (`0c` to `10s`, or any amount with `/bagf price`), one item per click.
-- **Smart Loot** (off until you turn it on): gray items worth less than your price limit stay in the corpse when you loot. Hold Shift to loot everything. The loot window can close automatically after 1 second when only skipped junk remains.
-- **Native integration & dynamic minimap button**: opens automatically with the vendor, bank and mailbox, closes with Esc, provides key bindings for bags, bank, mailbox, quest cleanup, search, sort and Del Junk, and places a draggable minimap button dynamically aligned to both round (WoW Forever 198px & Classic Era 140px) and square minimaps.
+No more logging in to five characters to find one stack of cloth. No more selling the boots you wanted to keep. No more
+mail that is gone because you forgot its last day.
 
-## What it does not do
+## In short
 
-- It sells and deletes only gray items automatically when you enable it (and only deletes stale quest items when you explicitly click Delete and confirm the popup). It never flags quest rewards, permanent tools/keys, repeatable quests, or unread quest starters.
-- It cannot read a character you are not logged in on. Each character's bags are saved when you play it, its bank when you visit a banker, its mail when you open a mailbox.
-- It bundles no other addons or libraries (QuestieDB / Questie integration is read-only and optional at runtime).
+- **Works as soon as you log in.** Your bag key opens it. There is nothing to set up.
+- **Knows all your characters.** One search, or one look at a tooltip, tells you who has it and where.
+- **Tidy in one click.** Everything in order, half stacks put together, junk at the end.
+- **Looks after your things.** Mark a slot, and what is in it can't be sold, disenchanted or put in the bank.
+- **It looks like the game.** The same windows, buttons and slots you already know.
+- **Free, open source, no ads.** In English and Turkish.
+
+## Find it on any of your characters
+
+![Find it on any of your characters](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/02_search.jpg)
+
+- **Type a few letters** in **Search All Characters** and you see every match, with how many each character has in bags,
+  bank, worn gear and mail.
+- **Click a row** and it opens on that character. Shift + click puts the item in the chat.
+- **Quicker still:** `/bagf silk` writes the answer in your chat.
+
+## Point at an item, see who has it
+
+![Point at an item, see who has it](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/03_tooltip.jpg)
+
+- **Wherever you see an item:** in your bags, in a quest, in a trade skill or as a chat link, the tooltip says how many
+  each character has, where, and the total.
+- **Gold too.** Point at your gold and you see everyone's, with the gold still waiting in their mail.
+- **This realm only, at first.** In the settings you can count your characters on every realm, or only your own faction.
+
+## Your bank, wherever you are
+
+![Your bank, wherever you are](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/04_bank.jpg)
+
+- **Away from the banker** you see what was in it on your last visit.
+- **At the banker** it is live: deposit, take out, sort, or buy a new bag slot. The price is shown and you are asked
+  first.
+- **Your other characters** open the same way, from the **Characters** button.
+
+## Mail that tells you its last day
+
+![Mail that tells you its last day](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/05_mail.jpg)
+
+- **Every mailbox in one list,** from anywhere, the soonest to run out first.
+- **What happens then:** each one says if it goes back to the sender or is deleted.
+- **You are told in time.** When mail has less than three days left, you get a message as you log in and a red dot on the
+  mail button.
+
+## One click: in order, stacks filled up
+
+![One click: in order, stacks filled up](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/06_sort.jpg)
+
+- **In an order that makes sense:** Hearthstone, potions and food, gear, quest items, materials, the rest, and gray junk
+  at the very end.
+- **No half stacks left over.** 11 + 9 becomes one stack of 20, in the bags and in the bank.
+- **Still your bags.** You can drag anything where you want it.
+
+## No more selling the wrong item
+
+![No more selling the wrong item](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/07_reserved.jpg)
+
+- **Alt + click a slot** and it gets a padlock. What is in it can't be sold, disenchanted or put in the bank: you get a
+  warning instead. Alt + click again and it is a plain slot.
+- **The padlock button** on the window turns this on and off. Closed means protected, open means click as you like. Point
+  at it and your reserved slots light up.
+- **You pick what it stops:** selling, disenchanting, the bank, or all three.
+- **The rest of the addon minds it too.** Selling junk, deleting junk and the quest item list pass a reserved slot by.
+
+## One word, and you see only that
+
+![One word, and you see only that](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/08_filters.jpg)
+
+The search box on your bags and your bank knows item names, and also words: `boe`, `bound`, `new`, `quest`, `junk`,
+`equip`, `reagent`, `blue`, or a price such as `>50s`. A `!` turns a word around, and two words work together:
+`equip !bound` shows the gear you can still sell to other players.
+
+## Old quest items, found for you
+
+![Old quest items, found for you](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/09_quest.jpg)
+
+- **A red cross** means the quest is done. **An orange cross** means the quest is not in your log: have a look first.
+- **One window for all of them.** A **Quest** button shows up on the bag window when there are any. Each one has **Keep**
+  and **Del**, and every delete asks you first.
+- **Left alone:** quest rewards, keys, tools you can still use, and items that start a quest you have not read yet.
+- **Do you have Questie?** Then it knows more quests. It works without it too.
+
+## Every kind of bag in its own color
+
+![Every kind of bag in its own color](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/10_bags.jpg)
+
+Herb, mining, enchanting, soul and all other special bags have their own color and their own part of the window. Their free
+slots are counted apart, so you always know how much room you really have. The bar at the bottom shows your bags: click one
+to see only what is in it.
+
+## Junk takes care of itself
+
+![Junk takes care of itself](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/11_junk.jpg)
+
+- **At the vendor:** gray items are sold and your gear is repaired as the window opens. Both are off until you turn them
+  on.
+- **Bags full?** **Del Junk** deletes your cheapest gray item, one for each click, and never one above your price limit.
+- **While you loot:** Smart Loot leaves cheap gray items in the corpse. Hold Shift to take everything. It is off until you
+  turn it on.
+
+## Yours in a minute
+
+![Yours in a minute](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/12_settings.jpg)
+
+Tick what you want and leave the rest. The bags can be 6 to 16 columns wide. The bags, the bank, the mail, the search, the
+sort and the junk button can each have a key of their own.
 
 ## Getting started
 
-1. Install and log in. Your bag key (`B`) now opens Bag Forever.
-2. Log in once on each character and visit the bank and a mailbox so Bag Forever knows what they carry.
-3. Hover any item, or open **Search All Characters** from the top toolbar, to find items across every character.
+1. Install and log in. Your bag key now opens Bag Forever.
+2. Log in once with each character, and visit the bank and a mailbox. From then on it knows what they have.
+3. Alt + click the slots with the things you never want to lose.
+4. Type `/bagf settings` and tick what you like, such as selling junk at the vendor.
 
-**Commands:** `/bagf` (bags), `/bagf bank` (bank), `/bagf mail` (mailbox & timers), `/bagf questclean` (stale quest cleanup), `/bagf search [query]` (all characters), `/bagf sort`, `/bagf deljunk`, `/bagf price 1s`, `/bagf loot on|off`, `/bagf repair on|off`, `/bagf settings`, `/bagf lang en|tr`, `/bagf help`. Key bindings live under `Esc > Key Bindings > Bag Forever`. Full **English and Turkish** interface.
+| Command | What it does |
+| --- | --- |
+| `/bagf` | opens the bags |
+| `/bagf bank` | opens the bank, from anywhere |
+| `/bagf mail` | opens the mailbox list |
+| `/bagf search cloth` | searches all your characters |
+| `/bagf silk` | writes in the chat who has it |
+| `/bagf gold` | writes everyone's gold |
+| `/bagf sort` | sorts the bags (`/bagf sort bank` for the bank) |
+| `/bagf reserve` | turns the padlocks on or off |
+| `/bagf questclean` | opens the list of old quest items |
+| `/bagf price 1s` | sets your price limit for junk |
+| `/bagf settings` | opens the settings |
+| `/bagf lang en` | changes the language (`en` or `tr`) |
+| `/bagf log` | shows the last errors, for a bug report |
+
+## Questions
+
+**Does it sell or delete anything by itself?**
+Not until you tell it to. Selling gray items at the vendor is a box you tick yourself, and nothing is ever deleted without
+your own click.
+
+**What happens in a fight?**
+Your bags open and you can use what is in them. Sorting and deleting work again when the fight is over.
+
+**Why do I not see one of my characters?**
+An addon can only read the character you are playing. Log in with that one once, and visit the bank and a mailbox. If it is
+on another realm, untick **Only count characters on this realm**.
+
+**How do I get rid of a mark on an item?**
+A padlock goes away with Alt + click. For a cross, press **Keep** in the quest item list, or turn the crosses off in the
+settings.
+
+**How do I open the game's own bank window?**
+Hold Shift while you talk to the banker.
+
+**Does it work with Docks Forever and Buff Up Forever?**
+Yes, side by side, and none of them needs the others. Use only one bag addon, though: two of them would both want your bag
+key.
 
 ## Feedback
 
-Bugs and ideas: https://github.com/aktalaybilisim/BagForever/issues or the comments on this page. If something goes wrong, `/bagf log` shows the last logged actions and errors.
+Bugs and ideas: write a comment on this page or open an issue on
+[GitHub](https://github.com/aktalaybilisim/BagForever/issues). A screenshot of `/bagf log` helps a lot.
 
-Bag Forever is free. If it helps you, you can support its development on [Buy Me a Coffee](https://buymeacoffee.com/plusworks).
+Bag Forever is free. If it helps you, you can support it on [Buy Me a Coffee](https://buymeacoffee.com/plusworks).
+
+Some of the pictures are drawn to show how a feature works; those say so in their corner.
 
 ---
 
 ## Türkçe
 
-**Bütün çantalarınız tek pencerede, her karakterinizdeki her eşya tek aramada.** WoW Forever (1.60.1) ve WoW Classic Era (1.15.9) için.
+**Bütün çantalarınız tek pencerede, her karakterinizdeki her eşya tek aramada.** WoW Forever (1.60.1) ve WoW Classic Era
+(1.15.9) için.
 
-Bag Forever çantalarınızı tek pencerede, bankanızı ayrı bir pencerede Blizzard'ın kendi yerel WoW arayüz görünümüyle toplar ve her karakterinizin taşıdıklarını hatırlar: çanta, banka, üstündeki ekipman, posta (canlı kalan gün sayaçlarıyla) ve altın. Bir eşyanın üzerine gelince kimde olduğunu görürsünüz; bütün karakterlerinizde birden arama yapabilir, tamamlanmış görevlerden kalan eşyaları güvenle temizleyebilir, bankanızı ve diğer karakterlerinizi her yerden inceleyebilirsiniz.
+Çanta tuşunuza basın, bütün çantalarınız tek pencerede açılır. Bag Forever her karakterinizde ne olduğunu da hatırlar:
+çanta, banka, üstündeki ekipman, posta ve altın. Böylece bankanıza haritanın ortasından, başka bir karakterinizin
+çantasına da ona girmeden bakarsınız.
 
-### Neler yapar
+Bir deste kumaş için beş karaktere tek tek girmek yok. Saklamak istediğiniz çizmeyi yanlışlıkla satmak yok. Son gününü
+unuttuğunuz için kaybolan posta yok.
 
-- **Tek çanta penceresi**: bütün çantalarınız tek bir ızgarada; kalite çerçeveleri, okunmamış görev başlatıcılarda net `!` işareti, aktif görev eşyalarında yumuşak sarı sis, yeni gelen eşyalarda hafif altın parlama, satılabilir eşyalarda `BoE` / `BoU` etiketi ve akıllı arama kutusuyla (`boe`, `bagli`, `yeni`, `gorev`, `eskigorev`, `bitengorev`, `cop`, `yesil`, `mavi`, `mor`, `ekipman`, `malzeme`, `>50s`, `!cop`). Alttaki çanta çubuğu her çantanın boş yerini gösterir; tıklayarak filtreleyin, sürükleyerek ya da Shift + sağ tıkla değiştirip çıkarın. Anahtarlık (Keyring) de çubuktan açılır.
-- **Renkli ve ayrılmış meslek çantaları**: Bitki (Herb), Maden (Mining), Deri / Yüzme (Skinning / Leatherworking — WoW Forever başlangıç toplama çantaları dahil), Ruh (Soul), Büyüleme (Enchanting), Mühendislik (Engineering), Mücevher (Gem), Yazıt (Inscription), Balıkçılık, Aşçılık, Ok/Mermi, Malzeme (Reagent) ve Anahtarlık çantalarının her biri kendi rengiyle boyanır, ayrı bölümde gösterilir ve alttaki boş slot sayacında normal çantalardan ayrı sayılır.
-- **Eski / tamamlanmış görev eşyası tespiti ve güvenli temizleme**: 3 katmanlı tespit (WoW Görev Günlüğü API + opsiyonel `QuestieDB` / `Questie` köprüsü + aktif görev hedef taraması) tamamlanmış veya bırakılmış görevlerden kalan eşyaları kırmızı/turuncu `×` ve tooltip görev adıyla işaretler; görev ödüllerini, kalıcı zindan/ışınlama araçlarını ve anahtarları (*Goblin Transponder*, *Cenarion Beacon*, *Scepter of Celebras*, *Mallet of Zul'Farrak*, zindan anahtarları, `Use:` etkili araçlar), tekrar edilebilir görevleri ve okunmamış görev başlatıcıları korur. Çanta altındaki **`Görev (N)`** düğmesinden veya `/bagf gorevtemizle` ile güvenli temizleme penceresini açın — her silme işleminde Blizzard tarzı onay penceresi çıkar ve istediğiniz eşyayı **Sakla** ile kalıcı olarak koruyabilirsiniz.
-- **Her yerden banka (WoW Forever `C_Bank` & Classic Era uyumlu)**: bankacıdayken banka penceresi canlıdır; başka her yerde son ziyaretinizde orada olanları gösterir. Satın alınmamış banka slotlarında tam altın ücreti tooltip'te ve **Slot Al** düğmesinde görünür, tıklayınca Blizzard tarzı onay penceresi açılır. Blizzard'ın kendi banka penceresi için bankacıyı Shift'e basılı tutarak açın.
-- **Bütün karakterleriniz**: her karakterin çantası, bankası, üstündeki ekipman, gelen kutusundaki posta (canlı kalan gün sayaçları ve ekli altınla), diğer karakterlerinize gönderdiğiniz posta ve altını hatırlanır. Karakterler ve Posta düğmeleriyle herhangi bir karakterin çantasını, bankasını ya da posta kutusunu açın.
-- **Posta kutusu ve canlı geri sayım**: zarf düğmesine tıklayın ya da `/bagf posta` yazın; tek karakterin ya da bütün karakterlerin kayıtlı posta kutularını süresi en yakın olan en üstte olacak şekilde görün. İpuçları, arama ve sohbet kalan gün sayısını ve sürenin sonunda postanın iade mi edileceğini yoksa silineceğini mi gösterir; 3 günden az kalan posta olunca zarfta kırmızı nokta ve girişte uyarı çıkar.
-- **İpuçlarında adetler**: çantanızdaki, bir görevdeki, bir meslek penceresindeki ya da sohbetteki bir eşyanın üzerine gelince hangi karakterde kaç tane olduğunu, nerede durduğunu (postadaki kalan günle birlikte) ve toplamı görürsünüz.
-- **Tüm Karakterlerde Ara**: bir eşya adı, `#ID` ya da filtre etiketi yazın; her eşleşmeyi her karakterdeki adediyle görün. Bir satıra tıklayınca o karakterde açılır, Shift + tık sohbete bağlantısını koyar. `/bagf silk` aynısını sohbete yazar.
-- **Altın**: altınınızın üzerine gelince bütün karakterlerin altınını (postada bekleyen altınla birlikte) ve toplamı görürsünüz.
-- **Anlık sıfır-yük düzenleme**: tek tıkla eşyalar türüne göre görsel olarak dizilir, gri çöpler en alta ayrılır ve yalnızca yarım yığınlar birleştirilir. Eşyaları yine istediğiniz yere sürükleyebilirsiniz.
-- **Çöp ve otomatik onarım**: satıcıyı açınca bütün gri eşyaları satar ve/veya ekipmanı otomatik onarır (ikisi de siz açana kadar kapalı); **Çöp Sil** düğmesi seçtiğiniz fiyat sınırının (`0c`–`10s` veya `/bagf fiyat` ile istediğiniz tutar) altındaki en ucuz gri eşyayı siler, her tıkta bir eşya.
-- **Akıllı Loot** (siz açana kadar kapalı): fiyat sınırınızın altındaki gri eşyalar loot sırasında cesette kalır. Hepsini almak için Shift'e basılı tutun. Yalnızca atlanan çöpler kalınca loot penceresi 1 saniye sonra kendiliğinden kapanabilir.
-- **Yerel entegrasyon ve dinamik minimap düğmesi**: satıcı, banka ve posta kutusuyla birlikte açılır, Esc ile kapanır; çanta, banka, posta, görev temizleme, arama, düzenleme ve Çöp Sil için tuş atamaları ile yuvarlak (WoW Forever 198px & Classic Era 140px) ve kare minimap'lerin dış halkasına otomatik oturan minimap düğmesi içerir.
+### Kısaca
 
-### Neleri yapmaz
+- **Oyuna girer girmez çalışır.** Çanta tuşunuz onu açar. Ayarlanacak bir şey yoktur.
+- **Bütün karakterlerinizi bilir.** Bir arama ya da ipucuna bir bakış, eşyanın kimde ve nerede olduğunu söyler.
+- **Tek tıkla düzenli.** Her şey sırada, yarım desteler birleşmiş, çöpler en sonda.
+- **Eşyanızı korur.** Bir slotu işaretleyin; içindeki satılamaz, disenchant edilemez, bankaya konamaz.
+- **Oyuna benzer.** Zaten bildiğiniz pencereler, düğmeler ve slotlar.
+- **Ücretsiz, açık kaynak, reklamsız.** Türkçe ve İngilizce.
 
-- Yalnızca siz açtığınızda gri eşyaları satar; eski görev eşyalarını ise yalnızca siz temizleme penceresinden Sil'e basıp onay penceresini kabul ettiğinizde siler. Görev ödüllerini, kalıcı araç/anahtarları, tekrar edilebilir görevleri ve okunmamış görev başlatıcıları asla işaretlemez.
-- O an oynamadığınız bir karakteri okuyamaz. Her karakterin çantası onu oynarken, bankası bankacıya uğrayınca, postası posta kutusunu açınca kaydedilir.
-- Başka eklenti ya da kütüphane içermez (`QuestieDB` / `Questie` desteği isteğe bağlı ve yalnızca okuma amaçlıdır).
+### Hangi karakterinizdeyse bulun
+
+- **Birkaç harf yazın.** **Tüm Karakterlerde Ara** penceresi her eşleşmeyi, her karakterin çantasında, bankasında, üstünde
+  ve postasında kaç tane olduğuyla gösterir.
+- **Satıra tıklayın,** o karakterde açılır. Shift + tık eşyayı sohbete koyar.
+- **Daha da kısası:** `/bagf silk` cevabı sohbete yazar.
+
+### Eşyanın üstüne gelin, kimde olduğunu görün
+
+- **Eşyayı gördüğünüz her yerde:** çantanızda, görevde, meslek penceresinde ya da sohbet bağlantısında ipucu her
+  karakterde kaç tane olduğunu, nerede durduğunu ve toplamı yazar.
+- **Altın da öyle.** Altınınızın üstüne gelin; herkesinkini, postada bekleyenle birlikte görürsünüz.
+- **Başta yalnız bu sunucu.** Ayarlardan bütün sunuculardaki karakterlerinizi ya da yalnız kendi tarafınızı
+  saydırabilirsiniz.
+
+### Nerede olursanız olun bankanız
+
+- **Bankacıdan uzaktayken** son ziyaretinizde içinde ne varsa onu görürsünüz.
+- **Bankacıdayken** canlıdır: koyun, alın, düzenleyin ya da yeni çanta slotu alın. Ücreti yazar ve önce size sorulur.
+- **Öteki karakterleriniz** de **Karakterler** düğmesinden aynı şekilde açılır.
+
+### Son gününü söyleyen posta
+
+- **Bütün posta kutuları tek listede,** her yerden, süresi en yakın olan en üstte.
+- **Sonra ne olacak:** her biri gönderene mi döneceğini, silineceğini mi söyler.
+- **Zamanında haber verir.** Üç günden az kalınca oyuna girerken mesaj gelir, posta düğmesinde kırmızı nokta çıkar.
+
+### Tek tık: sıralı ve desteler dolu
+
+- **Mantıklı bir sıra:** Hearthstone, iksir ve yemek, ekipman, görev eşyaları, malzemeler, kalanlar, en sonda gri çöpler.
+- **Yarım deste kalmaz.** 11 + 9 tek bir 20'lik deste olur; çantada da bankada da.
+- **Çanta yine sizin.** Her şeyi istediğiniz yere sürükleyebilirsiniz.
+
+### Yanlış eşyayı satmak yok
+
+- **Bir slota Alt + tıklayın,** asma kilit takılır. İçindeki satılamaz, disenchant edilemez, bankaya konamaz; yerine uyarı
+  görürsünüz. Yeniden Alt + tık yapınca sıradan bir slot olur.
+- **Penceredeki asma kilit düğmesi** korumayı açıp kapatır. Kilit kapalıysa korunuyor, açıksa istediğiniz gibi tıklayın.
+  Üstüne gelince rezerve slotlarınız parlar.
+- **Neyi engelleyeceğini siz seçin:** satış, disenchant, banka ya da üçü birden.
+- **Eklentinin kalanı da uyar.** Çöp satma, çöp silme ve eski görev eşyaları listesi rezerve slotu atlar.
+
+### Bir kelime yazın, yalnız onu görün
+
+Çantanızın ve bankanızın arama kutusu eşya adlarının yanında kelimeleri de bilir: `boe`, `bagli`, `yeni`, `gorev`, `cop`,
+`ekipman`, `malzeme`, `mavi` ya da `>50s` gibi bir fiyat. `!` kelimeyi tersine çevirir, iki kelime birlikte çalışır:
+`ekipman !bagli` başka oyunculara hâlâ satabileceğiniz ekipmanı gösterir.
+
+### Eski görev eşyalarını o bulur
+
+- **Kırmızı çarpı** görevin bittiğini, **turuncu çarpı** görevin günlüğünüzde olmadığını söyler: önce bir bakın.
+- **Hepsi tek pencerede.** Varsa çanta penceresinde **Görev** düğmesi çıkar. Her birinin **Sakla** ve **Sil** düğmesi
+  vardır; her silmede önce size sorulur.
+- **Dokunmadıkları:** görev ödülleri, anahtarlar, hâlâ kullanabileceğiniz araçlar ve okumadığınız bir görevi başlatan
+  eşyalar.
+- **Questie kullanıyor musunuz?** O zaman daha çok görevi tanır. Onsuz da çalışır.
+
+### Her çanta türü kendi renginde
+
+Bitki, maden, büyüleme, ruh ve öteki özel çantaların kendi rengi ve pencerede kendi bölümü vardır. Boş slotları ayrı
+sayılır; gerçekte ne kadar yeriniz olduğunu hep bilirsiniz. Alttaki çubuk çantalarınızı gösterir: birine tıklayın, yalnız
+onun içindekileri görün.
+
+### Çöp kendi işini görür
+
+- **Satıcıda:** pencere açılınca gri eşyalar satılır, ekipmanınız onarılır. İkisi de siz açana kadar kapalıdır.
+- **Çantanız mı doldu?** **Çöp Sil** her tıkta en ucuz gri eşyanızı siler, fiyat sınırınızın üstündekine dokunmaz.
+- **Loot alırken:** Akıllı Loot ucuz gri eşyaları cesette bırakır. Hepsini almak için Shift'e basılı tutun. Siz açana
+  kadar kapalıdır.
+
+### Bir dakikada size göre
+
+İstediklerinizi işaretleyin, gerisini bırakın. Çanta 6 ile 16 sütun arasında olabilir. Çantaya, bankaya, postaya, aramaya,
+düzenlemeye ve çöp düğmesine ayrı ayrı tuş verebilirsiniz.
 
 ### Başlarken
 
-1. Kurun ve oyuna girin. Çanta tuşunuz (`B`) artık Bag Forever'ı açar.
-2. Her karakterle bir kez girip bankaya ve bir posta kutusuna uğrayın; böylece Bag Forever neleri taşıdıklarını öğrenir.
-3. Bir eşyanın üzerine gelin ya da üst çubuktan **Tüm Karakterlerde Ara** penceresini açarak eşyayı bütün karakterlerinizde bulun.
+1. Kurun ve oyuna girin. Çanta tuşunuz artık Bag Forever'ı açar.
+2. Her karakterinizle bir kez girin, bankaya ve bir posta kutusuna uğrayın. O andan sonra neleri olduğunu bilir.
+3. Hiç kaybetmek istemediğiniz eşyaların slotlarına Alt + tıklayın.
+4. `/bagf ayar` yazın, satıcıda çöp satma gibi beğendiklerinizi işaretleyin.
 
-**Komutlar:** `/bagf` (çanta), `/bagf banka` (banka), `/bagf posta` (posta kutusu & sayaçlar), `/bagf gorevtemizle` (eski görev eşyaları), `/bagf ara [sorgu]` (tüm karakterler), `/bagf duzenle`, `/bagf copsil`, `/bagf fiyat 1s`, `/bagf loot ac|kapat`, `/bagf onar ac|kapat`, `/bagf ayar`, `/bagf dil tr|en`, `/bagf yardim`. Tuş atamaları `Esc > Key Bindings > Bag Forever` altındadır. Tam **Türkçe ve İngilizce** arayüz.
+| Komut | Ne yapar |
+| --- | --- |
+| `/bagf` | çantayı açar |
+| `/bagf banka` | bankayı her yerden açar |
+| `/bagf posta` | posta listesini açar |
+| `/bagf ara cloth` | bütün karakterlerinizde arar |
+| `/bagf silk` | kimde olduğunu sohbete yazar |
+| `/bagf altin` | herkesin altınını yazar |
+| `/bagf duzenle` | çantayı düzenler |
+| `/bagf rezerv` | asma kilitleri açar ya da kapatır |
+| `/bagf gorevtemizle` | eski görev eşyaları listesini açar |
+| `/bagf fiyat 1s` | çöp için fiyat sınırınızı koyar |
+| `/bagf ayar` | ayarları açar |
+| `/bagf dil tr` | dili değiştirir (`tr` ya da `en`) |
+| `/bagf log` | hata bildirimi için son hataları gösterir |
+
+### Sorular
+
+**Kendiliğinden bir şey satar ya da siler mi?**
+Siz istemeden hayır. Satıcıda gri eşyaları satmak sizin işaretlediğiniz bir kutudur; hiçbir şey siz tıklamadan silinmez.
+
+**Savaşta ne olur?**
+Çantanız açılır, içindekileri kullanırsınız. Düzenleme ve silme savaş bitince yeniden çalışır.
+
+**Bir karakterimi neden göremiyorum?**
+Eklenti yalnız o an oynadığınız karakteri okuyabilir. Onunla bir kez girin, bankaya ve posta kutusuna uğrayın. Başka bir
+sunucudaysa **Sadece bu sunucudaki karakterleri say** kutusunu kaldırın.
+
+**Bir eşyanın üstündeki işaretten nasıl kurtulurum?**
+Asma kilit Alt + tıkla gider. Çarpı için görev eşyaları listesinde **Sakla**'ya basın ya da çarpıları ayarlardan kapatın.
+
+**Oyunun kendi banka penceresini nasıl açarım?**
+Bankacıyla konuşurken Shift'e basılı tutun.
+
+**Docks Forever ve Buff Up Forever ile çalışır mı?**
+Evet, yan yana; hiçbiri ötekine ihtiyaç duymaz. Yalnız tek bir çanta eklentisi kullanın: ikisi birden çanta tuşunuzu ister.
 
 ### Geri bildirim
 
-Hata ve öneriler: https://github.com/aktalaybilisim/BagForever/issues ya da bu sayfanın yorumları. Bir sorun olursa `/bagf log` son kaydedilen işlemleri ve hataları gösterir.
+Hata ve öneriler: bu sayfaya yorum yazın ya da [GitHub](https://github.com/aktalaybilisim/BagForever/issues)'da konu açın.
+`/bagf log` çıktısının ekran görüntüsü çok işe yarar.
 
-Bag Forever ücretsizdir. İşinize yaradıysa geliştirmeye [Buy Me a Coffee](https://buymeacoffee.com/plusworks) üzerinden destek olabilirsiniz.
+Bag Forever ücretsizdir. İşinize yaradıysa [Buy Me a Coffee](https://buymeacoffee.com/plusworks) üzerinden destek
+olabilirsiniz.
+
+Resimlerin bazıları bir özelliğin nasıl çalıştığını göstermek için çizildi; onların köşesinde "Drawn illustration" yazar.
