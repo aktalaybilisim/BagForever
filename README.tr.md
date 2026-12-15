@@ -2,7 +2,7 @@
 
 # Bag Forever
 
-Sürüm 0.4.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.5.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 **Bütün çantaların tek pencerede, her karakterindeki her eşya tek aramada.**
 
@@ -77,7 +77,7 @@ Bag Forever yalnızca gri eşyaları satar ve siler, görev eşyalarına hiç do
 
 ## Kurulum
 
-1. `BagForever-0.4.0.zip` dosyasını [sürümler](https://github.com/aktalaybilisim/BagForever/releases) sayfasından indir (ya da [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)'dan kur).
+1. `BagForever-0.5.0.zip` dosyasını [sürümler](https://github.com/aktalaybilisim/BagForever/releases) sayfasından indir (ya da [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)'dan kur).
 2. `BagForever` klasörünü oyunun `Interface\AddOns\` klasörüne çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\BagForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\BagForever`
@@ -91,7 +91,7 @@ npm install   # yalnızca ilk sefer
 npm test
 npm run globals
 
-# Sürüm zip'ini oluştur (.release\BagForever-0.4.0.zip)
+# Sürüm zip'ini oluştur (.release\BagForever-0.5.0.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 

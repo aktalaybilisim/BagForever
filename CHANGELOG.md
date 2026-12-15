@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - **Reserved slots:** hold Alt and click a bag slot to reserve it; it gets a small padlock. An item in a reserved slot can't be sold (merchant or auction house), disenchanted or put in the bank from the bag window: the click does nothing and a red message says why. You can still enchant and repair it, and away from merchants, the auction house and the bank the slot works as usual.
   - The new padlock button on the bag window turns the protection on and off and keeps your marked slots. It shows a closed padlock on green while protection is on and an open one on red while it is off, and so do the marked slots. Point at the button and the reserved slots light up. Settings choose which of the three are blocked. `/bagf reserve on|off` (`/bagf rezerv`) does the same as the button.
