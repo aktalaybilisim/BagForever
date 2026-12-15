@@ -1326,4 +1326,119 @@ do
 	expect(BagForeverDB.reserveEnabled == true and chatOut[#chatOut]:find("Alt", 1, true), "With nothing reserved the switch explains Alt + click")
 end
 
+-- 17. A two-hander worn from a reserved slot: the off-hand it takes off is protected where it lands
+for _, withGuid in ipairs({ true, false }) do
+	local oldLink, oldItem, oldLoc, oldClock = GetInventoryItemLink, C_Item, ItemLocation, clock
+	local how = withGuid and " (by GUID)" or " (by item ID)"
+	local nextGuid = 0
+	local function mk(id, name)
+		nextGuid = nextGuid + 1
+		return { itemID = id, stackCount = 1, hyperlink = "|cff0070dd|Hitem:" .. id .. "::::::::60:::::::|h[" .. name .. "]|h|r",
+			iconFileID = 1, quality = 3, guid = "Item-1-0-" .. nextGuid }
+	end
+	local pole, sword, orb, staff, potion = mk(6256, "Fishing Pole"), mk(871, "Flurry Axe"), mk(1172, "Grayson's Torch"), mk(873, "Staff"), mk(118, "Potion")
+	local gear = { [16] = sword, [17] = orb }
+	GetInventoryItemLink = function(_, inv) return gear[inv] and gear[inv].hyperlink end
+	if withGuid then
+		ItemLocation = {
+			CreateFromBagAndSlot = function(_, b, sl) return { item = fakeBags[b] and fakeBags[b].items[sl] } end,
+			CreateFromEquipmentSlot = function(_, inv) return { item = gear[inv] } end,
+		}
+		C_Item = { GetItemGUID = function(loc) return loc.item.guid end }
+	end
+	local bag = fakeBags[0].items
+	local function settle()
+		fire("BAG_UPDATE", 0)
+		fire("BAG_UPDATE_DELAYED")
+		runTimers(5)
+	end
+	local function isRes(sl) return ns.Reserve.isReserved(0, sl) end
+	-- The server's swap: the bag item is worn, the main hand takes its place, the off-hand goes to a free slot.
+	local function wearTwoHander(sl, offTo)
+		bag[sl], gear[16] = gear[16], bag[sl]
+		fire("PLAYER_EQUIPMENT_CHANGED", 16)
+		bag[offTo], gear[17] = gear[17], nil
+		fire("PLAYER_EQUIPMENT_CHANGED", 17)
+		settle()
+	end
+
+	fakeBags[0].items = { [1] = pole, [2] = staff }
+	fakeBags[1].items = {}
+	bag = fakeBags[0].items
+	settle()
+	ns.Reserve.toggleSlot(0, 1)
+	settle()
+	ns.UI.showBags()
+	local slots = _G.BagForeverBagFrame._slotsByBag[0]
+
+	wearTwoHander(1, 5)
+	expect(isRes(1) and isRes(5) and not isRes(2) and ns.Reserve.count() == 2, "The off-hand a fishing pole takes off is reserved where it lands" .. how)
+	expect(slots[5]._reserveBadge and slots[5]._reserveBadge:IsShown(), "Its slot shows the padlock" .. how)
+	fire("MERCHANT_SHOW")
+	ns.Reserve.update(false)
+	expect(slots[5]._reserveCover and slots[5]._reserveCover:IsShown(), "It can't be sold" .. how)
+	fire("MERCHANT_CLOSED")
+
+	bag[8], bag[5] = bag[5], nil
+	settle()
+	expect(isRes(8) and not isRes(5), "The padlock follows the off-hand to another slot" .. how)
+
+	-- Back to sword and off-hand
+	bag[1], gear[16] = gear[16], bag[1]
+	fire("PLAYER_EQUIPMENT_CHANGED", 16)
+	settle()
+	expect(gear[16] == sword and isRes(1) and isRes(8), "The off-hand stays protected until it is worn again" .. how)
+	gear[17], bag[8] = bag[8], nil
+	fire("PLAYER_EQUIPMENT_CHANGED", 17)
+	settle()
+	expect(isRes(1) and not isRes(8) and ns.Reserve.count() == 1, "Wearing it again frees that slot and keeps the marked one" .. how)
+
+	-- The off-hand's event comes in a later batch
+	bag[1], gear[16] = gear[16], bag[1]
+	fire("PLAYER_EQUIPMENT_CHANGED", 16)
+	settle()
+	clock = clock + 1
+	bag[6], gear[17] = gear[17], nil
+	fire("PLAYER_EQUIPMENT_CHANGED", 17)
+	settle()
+	expect(isRes(6), "An off-hand that comes off a moment later counts too" .. how)
+
+	-- Loot that takes the freed slot is not protected
+	bag[1], gear[16] = gear[16], bag[1]
+	gear[17], bag[6] = bag[6], potion
+	fire("PLAYER_EQUIPMENT_CHANGED", 17)
+	settle()
+	expect(not isRes(6), "A new item in the freed slot is not protected" .. how)
+	bag[6] = nil
+
+	-- Alt + click frees the slot for good
+	wearTwoHander(1, 7)
+	expect(isRes(7), "The next swap protects it again" .. how)
+	ns.Reserve.toggleSlot(0, 7)
+	settle()
+	expect(not isRes(7) and isRes(1), "Alt + click takes the padlock off" .. how)
+	bag[1], gear[16] = gear[16], bag[1]
+	gear[17], bag[7] = bag[7], nil
+	fire("PLAYER_EQUIPMENT_CHANGED", 17)
+	settle()
+
+	-- A two-hander from a plain slot, and an off-hand taken off by hand, reserve nothing
+	wearTwoHander(2, 9)
+	expect(not isRes(9) and not isRes(2) and ns.Reserve.count() == 1, "A two-hander from a plain slot reserves nothing" .. how)
+	bag[2], gear[16] = gear[16], bag[2]
+	gear[17], bag[9] = bag[9], nil
+	fire("PLAYER_EQUIPMENT_CHANGED", 17)
+	settle()
+	clock = clock + 60
+	bag[4], gear[17] = gear[17], nil
+	fire("PLAYER_EQUIPMENT_CHANGED", 17)
+	settle()
+	expect(not isRes(4), "An off-hand taken off by hand reserves nothing" .. how)
+
+	ns.Reserve.toggleSlot(0, 1)
+	expect(ns.Reserve.count() == 0, "Nothing stays reserved" .. how)
+	fakeBags[0].items = {}
+	GetInventoryItemLink, C_Item, ItemLocation, clock = oldLink, oldItem, oldLoc, oldClock
+end
+
 print("SIM DONE")

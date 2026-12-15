@@ -749,7 +749,10 @@ on("PLAYER_LOGIN", function()
 
 	on("BAG_UPDATE", function(bag) queueBag(bag) end)
 	on("BAG_CLOSED", function(bag) queueBag(bag) end)
-	on("BAG_UPDATE_DELAYED", function() scheduleFlush(0.15) end)
+	on("BAG_UPDATE_DELAYED", function()
+		scheduleFlush(0.15)
+		if ns.Reserve and ns.Reserve.onItemsChanged then ns.Reserve.onItemsChanged() end
+	end)
 	on("ITEM_LOCK_CHANGED", function(bag, slot)
 		if ns.UI and ns.UI.refreshLocks then ns.UI.refreshLocks(bag, slot) end
 	end)
@@ -803,6 +806,7 @@ on("PLAYER_LOGIN", function()
 
 	on("PLAYER_EQUIPMENT_CHANGED", function(slot)
 		Store.scanEquipSlot(slot)
+		if ns.Reserve and ns.Reserve.onItemsChanged then ns.Reserve.onItemsChanged() end
 		if ns.UI and ns.UI.refreshSearch then ns.UI.refreshSearch() end
 	end)
 	on("PLAYER_MONEY", function()

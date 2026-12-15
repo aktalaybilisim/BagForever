@@ -74,6 +74,8 @@ mail that is gone because you forgot its last day.
   warning instead. Alt + click again and it is a plain slot.
 - **The padlock button** on the window turns this on and off. Closed means protected, open means click as you like. Point
   at it and your reserved slots light up.
+- **Made for swapping gear.** Put on a fishing pole or a trinket from a reserved slot and what you had on takes its place,
+  protected. If the pole takes your off-hand off too, that gets a padlock of its own until you wear it again.
 - **You pick what it stops:** selling, disenchanting, the bank, or all three.
 - **The rest of the addon minds it too.** Selling junk, deleting junk and the quest item list pass a reserved slot by.
 
@@ -238,6 +240,8 @@ unuttuğunuz için kaybolan posta yok.
   görürsünüz. Yeniden Alt + tık yapınca sıradan bir slot olur.
 - **Penceredeki asma kilit düğmesi** korumayı açıp kapatır. Kilit kapalıysa korunuyor, açıksa istediğiniz gibi tıklayın.
   Üstüne gelince rezerve slotlarınız parlar.
+- **Ekipman değiştirmek için birebir.** Rezerve slottan olta ya da trinket takın; üstünüzdeki onun yerine geçer ve korunur.
+  Olta off-hand'inizi de çıkarırsa o da yeniden takana kadar kendi kilidini alır.
 - **Neyi engelleyeceğini siz seçin:** satış, disenchant, banka ya da üçü birden.
 - **Eklentinin kalanı da uyar.** Çöp satma, çöp silme ve eski görev eşyaları listesi rezerve slotu atlar.
 

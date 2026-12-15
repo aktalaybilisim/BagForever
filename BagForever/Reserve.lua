@@ -39,21 +39,29 @@ local function playSound(kit)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Saved slots (per character: [bag * 1000 + slot] = true)
+-- Saved slots, per character. reserved: the slots the player marked ([bag * 1000 + slot] = true).
+-- reservedLoan: slots marked by themselves for one item ([code] = { id = itemID, guid = GUID }), see "Off-hand" below.
 
-local function savedSlots(create)
+local function savedSlots(create, field)
+	field = field or "reserved"
 	local _, _, ch = Store.current()
 	if not ch then return nil end
-	if type(ch.reserved) ~= "table" then
+	if type(ch[field]) ~= "table" then
 		if not create then return nil end
-		ch.reserved = {}
+		ch[field] = {}
 	end
-	return ch.reserved
+	return ch[field]
+end
+
+local function isLoan(code)
+	local loans = savedSlots(false, "reservedLoan")
+	return loans ~= nil and loans[code] ~= nil
 end
 
 function Reserve.isReserved(bag, slot)
+	local code = bag * 1000 + slot
 	local t = savedSlots(false)
-	return t ~= nil and t[bag * 1000 + slot] == true
+	return (t ~= nil and t[code] == true) or isLoan(code)
 end
 
 -- True while the switch on the bag window is on and the slot is reserved.
@@ -61,21 +69,25 @@ function Reserve.protects(bag, slot)
 	return db ~= nil and db.reserveEnabled ~= false and Reserve.isReserved(bag, slot)
 end
 
-function Reserve.count()
-	local t = savedSlots(false)
-	local n = 0
-	if t then
-		for _ in pairs(t) do n = n + 1 end
-	end
-	return n
-end
-
 local function eachReserved(fn)
 	local t = savedSlots(false)
-	if not t then return end
-	for code in pairs(t) do
-		if fn(math.floor(code / 1000), code % 1000) then return true end
+	if t then
+		for code in pairs(t) do
+			if fn(math.floor(code / 1000), code % 1000) then return true end
+		end
 	end
+	local loans = savedSlots(false, "reservedLoan")
+	if loans then
+		for code in pairs(loans) do
+			if not (t and t[code]) and fn(math.floor(code / 1000), code % 1000) then return true end
+		end
+	end
+end
+
+function Reserve.count()
+	local n = 0
+	eachReserved(function() n = n + 1 end)
+	return n
 end
 
 function Reserve.hasProtectedItems()
@@ -83,6 +95,126 @@ function Reserve.hasProtectedItems()
 	return eachReserved(function(bag, slot)
 		return Store.getLiveContainerItem(bag, slot) ~= nil
 	end) or false
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Off-hand: a two-hander (a fishing pole, a staff) put on from a reserved slot trades places with the main hand,
+-- but the game drops the off-hand into any free slot. That slot is reserved for the off-hand by itself, follows it
+-- when it is moved, and is free again once the off-hand is worn or gone.
+
+local MAIN_HAND, OFF_HAND = 16, 17
+local LOAN_WINDOW = 3          -- seconds between the main hand and the off-hand changing that still count as one swap
+local worn                     -- inventory slot -> item, as of the last look
+local held = {}                -- items in reserved slots, as of the last look
+local mainAt, offAt, offItem   -- when the main hand came out of a reserved slot; when and which off-hand came off
+local checkPending = false
+
+local function guidAt(create, ...)
+	if not (C_Item and C_Item.GetItemGUID and ItemLocation and ItemLocation[create]) then return nil end
+	local ok, loc = pcall(ItemLocation[create], ItemLocation, ...)
+	if not ok or not loc then return nil end
+	local okG, guid = pcall(C_Item.GetItemGUID, loc)
+	return okG and type(guid) == "string" and not isSecret(guid) and guid or nil
+end
+
+local function bagItem(bag, slot)
+	local id = Store.getLiveContainerItem(bag, slot)
+	return id and { id = id, guid = guidAt("CreateFromBagAndSlot", bag, slot) } or nil
+end
+
+local function wornItem(inv)
+	if not GetInventoryItemLink then return nil end
+	local ok, link = pcall(GetInventoryItemLink, "player", inv)
+	if not ok or type(link) ~= "string" or isSecret(link) then return nil end
+	local id = ns.Parser.parseItemLink(link)
+	return id and { id = id, guid = guidAt("CreateFromEquipmentSlot", inv) } or nil
+end
+
+local function same(a, b)
+	if not a or not b then return false end
+	if a.guid and b.guid then return a.guid == b.guid end
+	return a.id == b.id
+end
+
+local function isIn(list, item)
+	for _, it in pairs(list) do
+		if same(it, item) then return true end
+	end
+	return false
+end
+
+local function findInBags(item)
+	local bags = ns.getInventoryBags(false)
+	for i = 1, #bags do
+		for slot = 1, Store.getBagNumSlots(bags[i]) do
+			if same(bagItem(bags[i], slot), item) then return bags[i] * 1000 + slot end
+		end
+	end
+end
+
+-- Loans whose item left their slot: follow it, hand the slot on to the gear that took its place, or end.
+local function updateLoans(wasWorn)
+	local loans = savedSlots(false, "reservedLoan")
+	if not loans then return false end
+	local moved = {}
+	for code, item in pairs(loans) do
+		local bag, slot = math.floor(code / 1000), code % 1000
+		local now = bagItem(bag, slot)
+		if not same(now, item) and Store.getBagNumSlots(bag) > 0 then
+			moved[#moved + 1] = { code = code, to = findInBags(item), item = item, now = now }
+		end
+	end
+	for i = 1, #moved do loans[moved[i].code] = nil end
+	for i = 1, #moved do
+		local m = moved[i]
+		if m.to then
+			loans[m.to] = m.item
+		elseif m.now and isIn(wasWorn, m.now) then
+			loans[m.code] = m.now
+		end
+	end
+	return #moved > 0
+end
+
+local function checkItems()
+	checkPending = false
+	if not db then return end
+	local was, wasHeld = worn, held
+	worn, held = {}, {}
+	for inv = 1, ns.MAX_EQUIP_SLOT do worn[inv] = wornItem(inv) end
+	local changed = false
+	if was then
+		local t = GetTime and GetTime() or 0
+		if worn[MAIN_HAND] and not same(worn[MAIN_HAND], was[MAIN_HAND]) then
+			mainAt = isIn(wasHeld, worn[MAIN_HAND]) and t or nil
+		end
+		if worn[OFF_HAND] then
+			offItem = nil
+		elseif was[OFF_HAND] then
+			offAt, offItem = t, was[OFF_HAND]
+		end
+		changed = updateLoans(was)
+		if offItem and t - offAt > LOAN_WINDOW then offItem = nil end
+		if offItem and mainAt and math.abs(mainAt - offAt) <= LOAN_WINDOW then
+			local code = findInBags(offItem)
+			if code then
+				if not Reserve.isReserved(math.floor(code / 1000), code % 1000) then
+					savedSlots(true, "reservedLoan")[code] = offItem
+					changed = true
+				end
+				offItem = nil
+			end
+		end
+	end
+	eachReserved(function(bag, slot) held[#held + 1] = bagItem(bag, slot) end)
+	if changed then Reserve.refresh() end
+end
+
+-- Core calls this when the bags or the worn gear change. A swap sends several events; one look after them is enough.
+function Reserve.onItemsChanged()
+	if checkPending then return end
+	checkPending = true
+	if C_Timer and C_Timer.After then C_Timer.After(0.1, checkItems) else checkItems() end
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -270,7 +402,13 @@ function Reserve.toggleSlot(bag, slot)
 	local t = savedSlots(true)
 	if not t then return end
 	local code = bag * 1000 + slot
-	t[code] = (not t[code]) or nil
+	if isLoan(code) then
+		savedSlots(false, "reservedLoan")[code] = nil
+		t[code] = nil
+	else
+		t[code] = (not t[code]) or nil
+	end
+	Reserve.onItemsChanged()
 	playSound(t[code] and "IG_MAINMENU_OPTION_CHECKBOX_ON" or "IG_MAINMENU_OPTION_CHECKBOX_OFF")
 	Reserve.update(true)
 	if ns.UI and ns.UI.refreshBags then ns.UI.refreshBags(false) end
@@ -287,6 +425,10 @@ local function showMarkTip(self)
 	GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 	GameTooltip:AddLine(ns.T(on and L("Tıkla: rezervi kaldır", "Click: free this slot")
 		or L("Tıkla: bu slotu rezerve et", "Click: reserve this slot")), 1, 0.82, 0)
+	if on and isLoan(btn._bag * 1000 + btn._slot) then
+		GameTooltip:AddLine(ns.T(L("Off-hand'in için kendiliğinden rezerve edildi. Off-hand'i takınca slot boşa çıkar.",
+			"Reserved by itself for your off-hand. Wearing the off-hand again frees the slot.")), 0.6, 0.6, 0.6, true)
+	end
 	GameTooltip:Show()
 end
 
@@ -456,4 +598,5 @@ end
 
 function Reserve.init(savedDb)
 	db = savedDb
+	Reserve.onItemsChanged()
 end
