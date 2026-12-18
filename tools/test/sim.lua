@@ -234,11 +234,14 @@ local ITEM_DB = {
 	[99901] = { "Sealed Quest Letter", QUEST_LINK, 1, 1, 1, "Quest", "Quest", 1, "", "Interface\\Icons\\INV_Letter_15", 0, 12, 0, 4 },
 	[99903] = { "Verdant Blade", BOE_SWORD_LINK, 2, 35, 30, "Weapon", "Swords", 1, "INVTYPE_WEAPON", "Interface\\Icons\\INV_Sword_04", 8500, 2, 7, 2 },
 }
-GetItemInfo = function(arg)
-	local id = type(arg) == "number" and arg or tonumber(tostring(arg):match("item:(%d+)"))
-	local d = id and ITEM_DB[id]
-	if d then return unpack(d) end
-end
+-- Only in C_Item, as on WoW Forever: the old global must never be needed.
+C_Item = {
+	GetItemInfo = function(arg)
+		local id = type(arg) == "number" and arg or tonumber(tostring(arg):match("item:(%d+)"))
+		local d = id and ITEM_DB[id]
+		if d then return unpack(d) end
+	end,
+}
 GetItemIcon = function(id) return ITEM_DB[id] and ITEM_DB[id][10] or "Interface\\Icons\\INV_Misc_QuestionMark" end
 
 local fakeBags
@@ -255,6 +258,8 @@ DeleteCursorItem = function()
 	cursorItem = nil
 end
 
+-- Both clients have it. Every quest has a text of its own.
+GetQuestLogQuestText = function(i) return "The story of quest " .. tostring(i), "The task of quest " .. tostring(i) end
 local cvars = { autoLootDefault = "1" }
 GetCVar = function(k) return cvars[k] end
 SetCVar = function(k, v) cvars[k] = tostring(v) end
@@ -901,6 +906,86 @@ local mmDist = mmBtn and mmBtn._pt and math.sqrt((mmBtn._pt[4] or 0)^2 + (mmBtn.
 expect(mmDist > 103.5 and mmDist < 104.5,
 	"Minimap button orbits the outer ring of Forever's 198px minimap (radius = 104, matching LibDBIcon)")
 
+-- 16b. Minimap button: what each click does, hiding it and the ways back, the tooltip, dragging
+math.atan2 = math.atan2 or math.atan -- the game's Lua 5.1 has it
+do
+	local bags, bank, search = _G.BagForeverBagFrame, _G.BagForeverBankFrame, _G.BagForeverSearchFrame
+	local box = _G.BagForeverSettingsFrame._checks.showMinimap
+	local oldShift, oldCursor, oldPos = IsShiftKeyDown, GetCursorPosition, db.minimapPos
+	local shift = false
+	IsShiftKeyDown = function() return shift end
+	local function click(button, withShift)
+		shift = withShift or false
+		mmBtn._OnClick(mmBtn, button)
+		shift = false
+	end
+	local function slash(text) SlashCmdList["BAGFOREVER"](text) end
+	local function open() return (bags:IsShown() and "bags " or "") .. (bank:IsShown() and "bank " or "") .. (search:IsShown() and "search" or "") end
+	bags:Hide(); bank:Hide(); search:Hide()
+
+	expect(mmBtn:GetParent() == Minimap and mmBtn:IsShown() and box:GetChecked(), "The minimap button is shown and its settings box is ticked")
+	click("LeftButton")
+	expect(open() == "bags ", "Left click on the minimap button opens the bags")
+	click("LeftButton")
+	expect(open() == "", "Left click again closes the bags")
+	click("RightButton")
+	expect(open() == "search", "Right click opens the search")
+	click("RightButton")
+	click("RightButton", true)
+	expect(open() == "bank " and mmBtn:IsShown(), "Shift + right click opens the bank and leaves the button")
+	click("RightButton", true)
+	expect(open() == "", "Shift + right click again closes the bank")
+
+	wipe(chatOut)
+	click("LeftButton", true)
+	expect(not mmBtn:IsShown() and db.showMinimap == false and open() == "", "Shift + left click hides the button and opens nothing")
+	expect(#chatOut == 1 and chatOut[1]:find("/bagf minimap", 1, true) ~= nil, "One chat line says how to bring the button back")
+	expect(not box:GetChecked(), "The settings box is cleared when the button is hidden by a click")
+	slash("minimap")
+	expect(mmBtn:IsShown() and db.showMinimap == true and box:GetChecked(), "/bagf minimap brings the button back")
+	slash("minimap")
+	expect(not mmBtn:IsShown() and db.showMinimap == false, "/bagf minimap again hides it")
+	slash("minimap on"); slash("minimap ac")
+	expect(mmBtn:IsShown(), "/bagf minimap on shows it, also when it is shown already")
+	slash("minimap off"); slash("minimap kapat")
+	expect(not mmBtn:IsShown(), "/bagf minimap off hides it, also when it is hidden already")
+	box:SetChecked(true); box._OnClick(box)
+	expect(mmBtn:IsShown() and db.showMinimap == true, "The settings box shows the button")
+	box:SetChecked(false); box._OnClick(box)
+	expect(not mmBtn:IsShown() and db.showMinimap == false, "The settings box hides the button")
+	slash("minimap on")
+
+	local oldLang = ns.lang
+	ns.lang = "en"
+	wipe(tipLines)
+	mmBtn._OnEnter(mmBtn)
+	local tip = table.concat(tipLines, "\n")
+	for _, line in ipairs({ "Left click: Toggle bags", "Right click: Search all characters", "Shift + right click: Toggle bank",
+		"Shift + left click: Hide this button", "Drag: Move it" }) do
+		expect(tip:find(line, 1, true) ~= nil, "The minimap button's tooltip says: " .. line)
+	end
+	ns.lang = "tr"
+	wipe(tipLines)
+	mmBtn._OnEnter(mmBtn)
+	tip = table.concat(tipLines, "\n")
+	expect(tip:find("Shift + sol tik: Bu dügmeyi gizle", 1, true) ~= nil, -- ns.T: the game's font has no ı and ğ
+		"The Turkish tooltip says how to hide the button")
+	ns.lang = oldLang
+
+	GetCursorPosition = function() return 100, 500 end -- straight above the minimap's center (100, 100)
+	mmBtn._OnDragStart(mmBtn); mmBtn._OnUpdate(mmBtn); mmBtn._OnDragStop(mmBtn)
+	local _, _, _, x, y = mmBtn:GetPoint()
+	expect(math.abs(db.minimapPos - 90) < 0.01 and math.abs(x) < 0.01 and math.abs(y - 104) < 0.01 and mmBtn._OnUpdate == nil,
+		"Dragging moves the button, saves its place and stops the OnUpdate")
+	mmBtn._OnDragStart(mmBtn)
+	mmBtn:Hide()
+	expect(mmBtn._OnUpdate == nil, "Hiding the button in the middle of a drag stops the OnUpdate")
+	mmBtn:Show()
+	db.minimapPos = oldPos
+	Minimap._OnSizeChanged(Minimap)
+	IsShiftKeyDown, GetCursorPosition = oldShift, oldCursor
+end
+
 -- 17. WoW Forever C_Bank purchase info (exact tabCost, Buy Slot button, confirmation popup with price, PurchaseBankTab)
 local origGetNumBank, origGetBankCost, origPurchaseSlot = GetNumBankSlots, GetBankSlotCost, PurchaseSlot
 GetNumBankSlots, GetBankSlotCost, PurchaseSlot = nil, nil, nil
@@ -1072,12 +1157,13 @@ InCombatLockdown = function() return false end
 expect(ns.QuestClean.deleteSlot(0, 5, 91005) == false and fakeBags[0].items[5] ~= nil, "QuestClean refuses to delete unread quest starter")
 local qcPopupShown = nil
 local origPopup18 = StaticPopup_Show
-StaticPopup_Show = function(which) qcPopupShown = which end
+local qcPopupData = nil
+StaticPopup_Show = function(which, _, _, data) qcPopupShown, qcPopupData = which, data end
 ns.Core.askDeleteQuestItem(staleList[1])
 expect(qcPopupShown == "BAGFOREVER_DELETE_QUEST_ITEM" and fakeBags[0].items[1] ~= nil
 	and StaticPopupDialogs["BAGFOREVER_DELETE_QUEST_ITEM"].text:find("A Finished Task", 1, true) ~= nil,
 	"Clicking Delete on a quest item opens confirmation popup without deleting yet")
-StaticPopupDialogs["BAGFOREVER_DELETE_QUEST_ITEM"].OnAccept()
+StaticPopupDialogs["BAGFOREVER_DELETE_QUEST_ITEM"].OnAccept(nil, qcPopupData)
 expect(fakeBags[0].items[1] == nil, "Accepting quest item confirmation popup deletes verified stale quest item safely")
 StaticPopup_Show = origPopup18
 C_Container.GetContainerItemQuestInfo = origQInfo18
@@ -1344,7 +1430,7 @@ for _, withGuid in ipairs({ true, false }) do
 			CreateFromBagAndSlot = function(_, b, sl) return { item = fakeBags[b] and fakeBags[b].items[sl] } end,
 			CreateFromEquipmentSlot = function(_, inv) return { item = gear[inv] } end,
 		}
-		C_Item = { GetItemGUID = function(loc) return loc.item.guid end }
+		C_Item = { GetItemGUID = function(loc) return loc.item.guid end, GetItemInfo = oldItem.GetItemInfo }
 	end
 	local bag = fakeBags[0].items
 	local function settle()
@@ -1439,6 +1525,590 @@ for _, withGuid in ipairs({ true, false }) do
 	expect(ns.Reserve.count() == 0, "Nothing stays reserved" .. how)
 	fakeBags[0].items = {}
 	GetInventoryItemLink, C_Item, ItemLocation, clock = oldLink, oldItem, oldLoc, oldClock
+end
+
+-- 20. Quest items that may still be needed are never offered for deletion
+do
+	local function mk(id, n) return { itemID = id, stackCount = n or 1, hyperlink = ITEM_DB[id][2], iconFileID = ITEM_DB[id][10], quality = ITEM_DB[id][3] } end
+	local oldLog, oldInfo, oldUses, oldText = C_QuestLog, C_Container.GetContainerItemQuestInfo, GetItemSpell, GetQuestLogQuestText
+	C_Container.GetContainerItemQuestInfo = function() return { isQuestItem = false } end
+	ITEM_DB[91010] = { "Letter to Tyrion", "|cffffffff|Hitem:91010|h[Letter to Tyrion]|h|r", 1, 1, 0, "Quest", "Quest", 1, "", 134939, 0, 12, 0, 1 }
+	local log, objectives, numQuests
+	local known = {} -- Questie: quest ID -> name
+	local questieItems = { [91002] = { 502 } }
+	local questieStarts = {}
+	local function lib() return {
+		Item = { Get = function(id, key) return key == "relatedQuests" and questieItems[id] or key == "startQuest" and questieStarts[id] or nil end },
+		Quest = { Get = function(id, key) return key == "name" and known[id] or nil end },
+	} end
+	local function status(sl, id)
+		ns.QuestClean.resetAdapters()
+		local realm, charKey = ns.Store.current()
+		local info = ns.Store.getSlotInfo(realm, charKey, false, 0, sl)
+		local listed = false
+		for _, it in ipairs(ns.QuestClean.listStaleItems()) do if it.slot == sl and it.bag == 0 then listed = true end end
+		if info.itemID ~= id or listed ~= (info.questStale == true) then error("FAILED: the list and the badge disagree on " .. info.name, 2) end
+		return info.questStatus, info.questStale
+	end
+	local done = {}
+	C_QuestLog = {
+		IsQuestFlaggedCompleted = function(qid) return done[qid] == true end,
+		IsOnQuest = function(qid) for _, e in ipairs(log) do if e.questID == qid then return true end end return false end,
+		GetNumQuestLogEntries = function() return #log, numQuests end,
+		GetInfo = function(i) return log[i] end,
+		GetQuestObjectives = function(qid) return objectives[qid] end,
+	}
+	fakeBags[0].items = { [1] = mk(91010), [2] = mk(91002, 4), [3] = mk(91003, 2) }
+
+	-- A quest that only wants the letter delivered has no objective lines
+	log = { { title = "Elwynn", isHeader = true, questID = 0 }, { title = "Report to Stormwind", isHeader = false, questID = 701 },
+		{ title = "The Zhevra", isHeader = false, questID = 503 } }
+	objectives, numQuests = { [701] = {}, [503] = { { text = "Zhevra Hooves: 2/4" } } }, 2
+	local st, stale = status(1, 91010)
+	expect(st == "unsure" and stale == false, "The letter of an active delivery quest is not called stale")
+	expect(ns.QuestClean.deleteSlot(0, 1, 91010) == false and fakeBags[0].items[1] ~= nil, "And the addon refuses to delete it")
+	objectives[701] = nil
+	expect(status(1, 91010) == "unsure", "Also when the game returns no objectives at all")
+	objectives[701] = { { text = " : 0/1" } }
+	expect(status(1, 91010) == "unsure", "Also while the objective line has no item name yet")
+	objectives[701] = { { text = "Wolves slain: 3/8" } }
+	expect(status(1, 91010) == "unmatched", "With every quest readable, an item no quest names is listed to check")
+	local texts = { [2] = { "Take this Letter to Tyrion, and thin out the wolves.", "Kill 8 wolves." }, [3] = { "The zhevra are many.", "Bring 4 hooves." } }
+	GetQuestLogQuestText = function(i) return texts[i][1], texts[i][2] end
+	expect(status(1, 91010) == "unsure", "An item the quest text names is kept too")
+	texts[2][1] = "Thin out the wolves."
+	expect(status(1, 91010) == "unmatched", "When every text can be read and none names it, the item is listed")
+	GetQuestLogQuestText = function() return texts[3][1], texts[3][2] end
+	expect(status(1, 91010) == "unsure", "If the game gives the selected quest's text for every quest, nothing is called stale")
+	expect(ns.QuestClean.deleteSlot(0, 1, 91010) == false and fakeBags[0].items[1] ~= nil, "And nothing is deleted")
+	GetQuestLogQuestText = function(i) if i == 2 then return "", "" end return texts[i][1], texts[i][2] end
+	expect(status(1, 91010) == "unsure", "Nor while a quest's text is empty")
+	GetQuestLogQuestText = function() error("not ready") end
+	expect(status(1, 91010) == "unsure", "Nor when the texts cannot be read")
+	GetQuestLogQuestText = nil
+	expect(status(1, 91010) == "unsure", "Nor when the game has no such function")
+	GetQuestLogQuestText = oldText
+
+	-- An item whose name the client has not loaded yet
+	local letter, record, query = fakeBags[0].items[1], ns.Core.db().items[91010], C_Item.GetItemInfo
+	ns.Core.db().items[91010] = nil
+	C_Item.GetItemInfo = function(arg) if tostring(arg):find("91010", 1, true) then return nil end return query(arg) end
+	C_Container.GetContainerItemQuestInfo = function(_, sl) return { isQuestItem = sl == 1 } end
+	fakeBags[0].items[1] = { itemID = 91010, stackCount = 1, iconFileID = 134939, quality = 1 }
+	expect(status(1, 91010) == "unsure", "An item without a name yet is not called stale")
+	C_Item.GetItemInfo, fakeBags[0].items[1], ns.Core.db().items[91010] = query, letter, record
+	C_Container.GetContainerItemQuestInfo = function() return { isQuestItem = false } end
+
+	-- An item that began a quest you have finished, while another quest may want it
+	C_Container.GetContainerItemQuestInfo = function(_, sl) return { isQuestItem = true, questID = sl == 3 and 900 or nil, isActive = false } end
+	done[900] = true
+	expect(status(3, 91003) == "active", "The item of a finished quest that an active quest asks for is not stale")
+	objectives[503] = { { text = "Wolves slain: 3/8" } }
+	expect(status(3, 91003) == "completed", "It is once no quest asks for it")
+	objectives[701] = {}
+	expect(status(3, 91003) == "unsure", "Nor is it while a delivery quest is in the log")
+	objectives[701], objectives[503], done[900] = { { text = "Wolves slain: 3/8" } }, { { text = "Zhevra Hooves: 2/4" } }, nil
+	C_Container.GetContainerItemQuestInfo = function() return { isQuestItem = false } end
+
+	-- Quests under a collapsed header are not in the list
+	numQuests = 3
+	expect(status(1, 91010) == "unsure", "With a quest missing from the list, nothing is called stale")
+	numQuests, log[1].isCollapsed = nil, true
+	expect(status(1, 91010) == "unsure", "Nor with a collapsed header when the game gives no quest count")
+	log[1].isCollapsed = nil
+	C_QuestLog.GetNumQuestLogEntries = function() error("not ready") end
+	expect(status(1, 91010) == "unsure", "Nor when the quest log cannot be read")
+
+	-- Classic Era's older functions
+	C_QuestLog.GetNumQuestLogEntries, C_QuestLog.GetInfo = nil, nil
+	GetNumQuestLogEntries = function() return #log, numQuests end
+	GetQuestLogTitle = function(i) local e = log[i] return e.title, 10, nil, e.isHeader, e.isCollapsed, nil, 1, e.questID end
+	numQuests = 2
+	expect(status(1, 91010) == "unmatched", "Classic Era: a fully readable log still finds leftovers")
+	numQuests = 5
+	expect(status(1, 91010) == "unsure", "Classic Era: quests under a collapsed header count as doubt")
+	objectives[701], numQuests = {}, 2
+	expect(status(1, 91010) == "unsure", "Classic Era: so does a delivery quest")
+	GetNumQuestLogEntries, GetQuestLogTitle = nil, nil
+	C_QuestLog.GetNumQuestLogEntries = function() return #log, numQuests end
+	C_QuestLog.GetInfo = function(i) return log[i] end
+
+	-- With Questie
+	GetLibQuestieDB = function() return lib() end
+	expect(status(2, 91002) == "unsure", "Questie: an abandoned quest's item is kept while a quest Questie does not know may need it")
+	known[701] = "Report to Stormwind"
+	expect(status(2, 91002) == "abandoned", "Questie: it is listed when Questie knows every delivery quest in the log")
+	questieItems[91003], done[555] = { 555 }, true
+	expect(status(3, 91003) == "active", "Questie: an item of a finished quest that an active quest also asks for is active")
+	questieStarts[91003] = 555
+	expect(status(3, 91003) == "active", "Questie: also when the item began the finished quest")
+	log[3] = nil
+	numQuests = 1
+	expect(status(3, 91003) == "completed", "Questie: it is listed once no quest asks for it")
+	questieStarts[91003] = nil
+	expect(status(3, 91003) == "completed", "Questie: the item that began the quest too")
+
+	GetLibQuestieDB, C_QuestLog, C_Container.GetContainerItemQuestInfo, GetItemSpell = nil, oldLog, oldInfo, oldUses
+	fakeBags[0].items = {}
+	ns.QuestClean.resetAdapters()
+end
+
+-- 21. Combat: slots answer clicks after an alt was viewed, and a dragged window is let go
+do
+	local win = _G.BagForeverBagFrame
+	local function mk(id, n) return { itemID = id, stackCount = n, hyperlink = ITEM_DB[id][2], iconFileID = ITEM_DB[id][10], quality = ITEM_DB[id][3] } end
+	local function fight(on)
+		InCombatLockdown = function() return on end
+		fire(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED")
+	end
+	local function view(name)
+		win._charBtn._OnClick(win._charBtn)
+		for _, row in ipairs(_G.BagForeverCharMenu._rows) do
+			if row:IsShown() and row._left:GetText():find(name, 1, true) then row._OnClick(row) return end
+		end
+		error("FAILED: no " .. name .. " in the character menu", 2)
+	end
+	local function deadSlots()
+		local n = 0
+		for s = 1, fakeBags[0].size do
+			local b = win._slotsByBag[0][s]
+			if not b:IsShown() or b._clickEnabled == false then n = n + 1 end
+		end
+		return n
+	end
+	fakeBags[0].items = { [1] = mk(118, 3), [20] = mk(118, 2) }
+	ns.UI.hideBags()
+	ns.UI.showBags()
+	expect(deadSlots() == 0, "The current character's slots take clicks")
+	view("Demir Kaya")
+	expect(win._slotsByBag[0][1]._clickEnabled == false, "An alt's saved slots take no clicks")
+
+	-- Closed before the fight
+	ns.UI.hideBags()
+	fight(true)
+	ns.UI.showBags()
+	expect(deadSlots() == 0, "Opened in combat after viewing an alt, every slot is there and takes clicks")
+	fight(false)
+
+	-- Closed and opened again during the fight
+	view("Demir Kaya")
+	fight(true)
+	ns.UI.hideBags()
+	ns.UI.showBags()
+	expect(win._slotsByBag[0][1]._clickEnabled == true, "Going back to the current character in combat turns the clicks on")
+	fight(false)
+	expect(deadSlots() == 0, "After the fight every slot is laid out again")
+	expectNoCombatViolations("Switching characters in combat makes no protected call")
+
+	-- The fight starts while a window is being dragged
+	for _, name in ipairs({ "BagForeverBagFrame", "BagForeverSettingsFrame" }) do
+		local f, moving = _G[name], false
+		f.StartMoving = function() moving = true end
+		f.StopMovingOrSizing = function() moving = false end
+		f.GetPoint = function() return "TOPLEFT", nil, "TOPLEFT", 12, -34 end
+		f._dragHandle._OnDragStart(f._dragHandle)
+		expect(moving, name .. ": dragging the title bar moves the window")
+		fight(true)
+		f._dragHandle._OnDragStop(f._dragHandle)
+		expect(not moving, name .. ": let go in combat, it stays where it was dropped")
+		fight(false)
+		f.StartMoving, f.StopMovingOrSizing, f.GetPoint = nil, nil, nil
+	end
+	expect(BagForeverDB.bagPos and BagForeverDB.bagPos.x == 12 and BagForeverDB.bagPos.y == -34, "And that place is saved")
+	ns.UI.hideBags()
+	fakeBags[0].items = {}
+end
+
+-- 22. With the window open, a change reads every slot once and leaves the slot buttons alone
+do
+	local win = _G.BagForeverBagFrame
+	local function mk(id, n) return { itemID = id, stackCount = n or 1, hyperlink = ITEM_DB[id][2], iconFileID = ITEM_DB[id][10], quality = ITEM_DB[id][3] } end
+	local cc = C_Container
+	local oldInfo, oldQuest, oldItems, oldSize = cc.GetContainerItemInfo, cc.GetContainerItemQuestInfo, fakeBags[1].items, fakeBags[1].size
+	local oldPrice, oldStale, oldSort = BagForeverDB.lootMinPrice, BagForeverDB.markStaleQuestItems, BagForeverDB.visualSort
+	local reads, quests = {}, {}
+	cc.GetContainerItemInfo = function(b, s) local k = b .. ":" .. s reads[k] = (reads[k] or 0) + 1 return oldInfo(b, s) end
+	cc.GetContainerItemQuestInfo = function(b, s) local k = b .. ":" .. s quests[k] = (quests[k] or 0) + 1 return { isQuestItem = false } end
+	local function most(t) local m = 0 for _, n in pairs(t) do m = math.max(m, n) end return m end
+	local function eachSlot(fn) for b, map in pairs(win._slotsByBag) do for s, btn in pairs(map) do fn(b, s, btn) end end end
+	local hidden, moved = {}, 0
+	local function watch()
+		hidden, moved = {}, 0
+		wipe(reads) wipe(quests)
+		eachSlot(function(b, s, btn)
+			btn._OnHide = function() hidden[b .. ":" .. s] = true end
+			btn.ClearAllPoints = function() moved = moved + 1 end
+		end)
+	end
+	local function places() local t = {} eachSlot(function(b, s, btn) if btn:IsShown() then t[b .. ":" .. s] = btn._pt[4] .. "," .. btn._pt[5] end end) return t end
+	local function same(a, b) for k, v in pairs(a) do if b[k] ~= v then return false end end for k in pairs(b) do if a[k] == nil then return false end end return true end
+
+	BagForeverDB.lootMinPrice, BagForeverDB.markStaleQuestItems, BagForeverDB.visualSort = 5000, true, true
+	fakeBags[0].items = { [1] = mk(4306, 20), [2] = mk(6948), [3] = mk(2934, 2), [4] = mk(3670, 1), [5] = mk(99901) }
+	fakeBags[1].items = {}
+	ns.UI.hideBags()
+	ns.UI.showBags()
+	ns.UI.resortWindow(false)
+	local junk = #ns.Sort.listCheapJunk()
+	expect(junk == 2 and win._delJunkBtn:GetText():find("(2)", 1, true) ~= nil, "Two cheap gray stacks are counted on the junk button")
+
+	watch()
+	fakeBags[0].items[9] = mk(118, 5)
+	fire("BAG_UPDATE", 0)
+	fire("BAG_UPDATE_DELAYED")
+	runTimers(5)
+	fire("QUEST_LOG_UPDATE")
+	runTimers(5)
+	local btn = win._slotsByBag[0][9]
+	expect(btn:IsShown() and btn._info and btn._info.itemID == 118, "A looted item appears in its slot")
+	expect(next(hidden) == nil and moved == 0, "And no slot button is hidden or moved for it")
+
+	watch()
+	ns.UI.refreshBags(false)
+	expect(most(reads) == 1 and most(quests) == 1, "One refresh reads each slot and its quest state once, junk and quest lists included")
+	watch()
+	expect(#ns.Sort.listCheapJunk() == 2 and most(reads) == 1, "Asked on its own, the junk list still reads the bags itself")
+
+	-- Selling gray items moves slots, but never hides one that stays in the window
+	watch()
+	fakeBags[0].items[3] = nil
+	ns.UI.refreshBags(false)
+	expect(moved > 0 and next(hidden) == nil, "A sold gray item's slot moves without hiding any slot")
+	expect(win._delJunkBtn:GetText():find("(1)", 1, true) ~= nil, "The junk button counts one less")
+	local now = places()
+	ns.UI.refreshBags(true)
+	expect(same(now, places()), "Every slot is where a full layout puts it")
+
+	-- Another bag: the window follows by itself, with and without the visual sort
+	for _, sorted in ipairs({ true, false }) do
+		BagForeverDB.visualSort = sorted
+		fakeBags[1].size = 12
+		ns.UI.refreshBags(true)
+		fakeBags[1].size = 16
+		ns.UI.refreshBags(false)
+		local grown = win._slotsByBag[1][16]
+		expect(grown and grown:IsShown(), "A bigger bag's new slots appear" .. (sorted and " (visual sort)" or " (bag order)"))
+		fakeBags[1].size = 10
+		ns.UI.refreshBags(false)
+		expect(not grown:IsShown() and not win._slotsByBag[1][11]:IsShown() and win._slotsByBag[1][10]:IsShown(), "A smaller bag's missing slots go away" .. (sorted and " (visual sort)" or " (bag order)"))
+	end
+
+	eachSlot(function(_, _, b) b._OnHide, b.ClearAllPoints = nil, nil end)
+	cc.GetContainerItemInfo, cc.GetContainerItemQuestInfo = oldInfo, oldQuest
+	BagForeverDB.lootMinPrice, BagForeverDB.markStaleQuestItems, BagForeverDB.visualSort = oldPrice, oldStale, oldSort
+	fakeBags[0].items, fakeBags[1].items, fakeBags[1].size = {}, oldItems, oldSize
+	ns.UI.hideBags()
+end
+
+-- From here on the addon is loaded again for every check: keep new scenarios above this line.
+local function login(saved)
+	wipe(frames)
+	wipe(timers)
+	BagForeverDB, BagForeverMinimapButton = saved, nil
+	local fresh = {}
+	for _, f in ipairs(files) do assert(loadfile(dir .. "/" .. f))(ADDON, fresh) end
+	fire("ADDON_LOADED", ADDON)
+	fire("PLAYER_LOGIN")
+	fire("PLAYER_ENTERING_WORLD", true, false)
+	return fresh, BagForeverMinimapButton, BagForeverSettingsFrame._checks.showMinimap
+end
+
+-- 98. Saved item records: old ones get their missing fields, ones nobody owns any more are dropped
+do
+	local function old(id) local d = ITEM_DB[id] return { link = d[2], icon = d[10], name = d[1], quality = d[3] } end
+	local items = {}
+	for id in pairs(ITEM_DB) do items[id] = old(id) end
+	items[4500] = { name = "Traveler's Backpack", link = "item:4500", icon = 1, quality = 3 }
+	local notLoaded = { [10844] = true }
+	local query = C_Item.GetItemInfo
+	C_Item.GetItemInfo = function(arg)
+		if notLoaded[type(arg) == "number" and arg or tonumber(tostring(arg):match("item:(%d+)"))] then return nil end
+		return query(arg)
+	end
+	fakeBags[0].items = { [1] = { itemID = 99903, stackCount = 1, hyperlink = BOE_SWORD_LINK, iconFileID = 1, quality = 2 } }
+	local fresh = login({ lang = "en", items = items, realms = { PvP = { Alt = {
+		name = "Alt", realm = "PvP", bags = { [1] = { size = 16, link = "4500", items = { [3] = "4306;15" } } },
+		bank = { [6] = { size = 24, items = { [1] = "2592" } } }, equip = { [16] = "10844" },
+		mail = { { s = "118;5", exp = os.time() + 86400 }, "2934;2" }, reservedLoan = { [1003] = { id = 91003 } },
+	} } } })
+	local now = BagForeverDB.items
+	for id, where in pairs({ [4306] = "bags", [4500] = "equipped bags", [2592] = "bank", [10844] = "equipment", [118] = "mail", [2934] = "mail saved by an older version", [91003] = "reserved slots" }) do
+		expect(now[id] ~= nil, "The record of an item in an alt's " .. where .. " is kept")
+	end
+	expect(now[99903] ~= nil and now[3670] == nil and now[99902] == nil and now[91001] == nil, "Records of items nobody has are dropped at login")
+	expect(now[99903].classID == 2 and now[99903].bindType == 2 and now[99903].sellPrice == 8500 and now[99903].type == "Weapon",
+		"An old record of a carried item gets its type, class, price and bind type")
+	local realm, charKey = fresh.Store.current()
+	expect(fresh.Store.getSlotInfo(realm, charKey, false, 0, 1).isBoE == true, "So the bind-on-equip badge shows")
+
+	local function found(q) local ids = {} for _, r in ipairs(fresh.Store.searchAllCharacters(q)) do ids[#ids + 1] = r.itemID end table.sort(ids) return table.concat(ids, ",") end
+	expect(found("reagent") == "2592,4306", "Search: the reagent tag finds an alt's cloth")
+	expect(found("consumable") == "118", "Search: the consumable tag finds an alt's potion")
+	expect(found(">50s") == "99903", "Search: a price finds the sword worth 85 silver")
+	expect(found("weapon") == "99903", "Search: an item the client has not loaded yet is missing at first")
+	notLoaded[10844] = nil
+	fire("GET_ITEM_INFO_RECEIVED", 10844, true)
+	expect(found("weapon") == "10844,99903" and now[10844].classID == 2, "Search: it is found once the game has loaded it")
+
+	local asked = 0
+	C_Item.GetItemInfo = function(arg)
+		if tostring(arg):find("99903", 1, true) then asked = asked + 1 end
+		return query(arg)
+	end
+	fresh.Store.scanInventoryBags()
+	expect(asked == 0, "A complete record is not asked for again on the next bag scan")
+	C_Item.GetItemInfo = query
+	fakeBags[0].items = {}
+end
+
+-- 98b. Blizzard's own bag functions as the game runs them, with separate bags
+for _, client in ipairs({ { "WoW Forever", 18, nil, -1, true }, { "Classic Era", 2, -1, -2, false } }) do
+	WOW_PROJECT_ID, BANK_CONTAINER, KEYRING_CONTAINER = client[2], client[3], client[4]
+	local backpack, openedBy, calls = false, nil, {} -- backpack: Blizzard's own (hidden) backpack frame is "shown"
+	local function blizzard(name, fn)
+		_G[name] = function(...)
+			calls[#calls + 1] = name
+			fn(...)
+			calls[#calls] = nil
+		end
+	end
+	debugstack = function() return table.concat(calls, "\n") end
+	blizzard("CloseAllBags", function(frame)
+		if frame and frame ~= openedBy then return end
+		backpack, openedBy = false, nil
+	end)
+	blizzard("OpenBackpack", function() if not backpack then ToggleBackpack() end end)
+	blizzard("OpenAllBags", function(frame)
+		if backpack then return end
+		openedBy = openedBy or frame
+		OpenBackpack()
+	end)
+	blizzard("ToggleBag", function()
+		-- Only Forever closes an open backpack through CloseAllBags.
+		if backpack and client[5] then CloseAllBags() else backpack = not backpack end
+	end)
+	blizzard("ToggleBackpack", function()
+		if backpack and client[5] then CloseAllBags() else ToggleBag(0) end
+	end)
+	MerchantFrame = frameStub("MerchantFrame", UIParent)
+	login({})
+	local win = BagForeverBagFrame
+	local function isOpen() return win:IsShown() end
+
+	for _, how in ipairs({ "ToggleBag", "ToggleBackpack" }) do
+		local seen = {}
+		for i = 1, 4 do
+			clock = clock + 1
+			_G[how](0)
+			seen[i] = isOpen() and "open" or "closed"
+		end
+		expect(table.concat(seen, " ") == "open closed open closed", client[1] .. ": " .. how .. " opens and closes the bags in turn")
+		clock = clock + 1
+		_G[how](0)
+		win:Hide() -- Esc or the X
+		clock = clock + 1
+		_G[how](0)
+		expect(isOpen(), client[1] .. ": after closing with Esc the next " .. how .. " opens the bags")
+		win:Hide()
+		backpack = false
+	end
+
+	-- The merchant window calls OpenAllBags and CloseAllBags itself
+	local function merchant(on)
+		clock = clock + 1
+		if on then OpenAllBags(MerchantFrame) else CloseAllBags(MerchantFrame) end
+		fire(on and "MERCHANT_SHOW" or "MERCHANT_CLOSED")
+	end
+	merchant(true)
+	expect(BagForeverDB.autoOpenAtVendor and isOpen(), client[1] .. ": the bags open at a merchant")
+	merchant(false)
+	expect(not isOpen(), client[1] .. ": and close when leaving")
+	BagForeverDB.autoOpenAtVendor = false
+	merchant(true)
+	expect(not isOpen(), client[1] .. ": with the option off they stay closed at a merchant")
+	merchant(false)
+	expect(not isOpen(), client[1] .. ": and after leaving")
+	SlashCmdList.BAGFOREVER("")
+	merchant(true)
+	expect(isOpen(), client[1] .. ": the window opened with /bagf stays open at a merchant")
+	merchant(false)
+	expect(isOpen(), client[1] .. ": and after leaving")
+	CloseAllBags()
+	OpenAllBags()
+	expect(isOpen(), client[1] .. ": anything else that opens all bags still works")
+	merchant(true)
+	merchant(false)
+	expect(isOpen(), client[1] .. ": bags the player opened stay open when leaving the merchant")
+	CloseAllBags()
+	expect(not isOpen(), client[1] .. ": anything else that closes all bags still works")
+end
+debugstack, MerchantFrame = nil, nil
+for _, name in ipairs({ "CloseAllBags", "OpenAllBags", "OpenBackpack", "ToggleBag", "ToggleBackpack" }) do _G[name] = function() end end
+
+-- 98c. Smart Loot gives the game's auto loot back at logout, so removing the addon leaves nothing switched off.
+-- Forever has one auto loot setting for all characters, Classic Era one for each.
+for _, client in ipairs({ { "WoW Forever", 18, nil, -1, false }, { "Classic Era", 2, -1, -2, true } }) do
+	WOW_PROJECT_ID, BANK_CONTAINER, KEYRING_CONTAINER = client[2], client[3], client[4]
+	local perCharacter, tag = client[5], client[1] .. ": "
+	local oldGet, oldSet, oldFull, oldName, oldCVar = GetCVar, SetCVar, UnitFullName, UnitName, C_CVar
+	local who, stored, keepsLate, leaving = "Aren", {}, true, false
+	local function place() return perCharacter and who or "all" end
+	GetCVar = function() return stored[place()] or "0" end
+	SetCVar = function(_, v) if keepsLate or not leaving then stored[place()] = tostring(v) end end
+	C_CVar = { GetCVarInfo = function() return GetCVar(), "0", not perCharacter, perCharacter, false, false, false end }
+	UnitFullName, UnitName = function() return who end, function() return who end
+	local function play(name, saved) who = name login(saved or BagForeverDB) end
+	local function leave() leaving = true fire("PLAYER_LOGOUT") leaving = false end
+
+	stored[place()] = "1"
+	play("Aren", { lootFilterEnabled = true })
+	expect(GetCVar() == "0", tag .. "Smart Loot takes over auto loot at login")
+	leave()
+	expect(GetCVar() == "1", tag .. "logging out turns the game's auto loot on again")
+	play("Aren")
+	expect(GetCVar() == "0", tag .. "the next login takes over again")
+	leave()
+
+	-- A character whose auto loot is off by choice
+	play("Bela")
+	leave()
+	if perCharacter then
+		expect(stored.Bela == nil and stored.Aren == "1", tag .. "a character who keeps auto loot off is left alone")
+	else
+		expect(stored.all == "1", tag .. "the shared setting is given back by the next character too")
+	end
+
+	-- If the game does not save what is set at logout, switching Smart Loot off still gives auto loot back
+	play("Aren")
+	keepsLate = false
+	leave()
+	expect(GetCVar() == "0", tag .. "(a setting changed at logout is lost)")
+	play("Aren")
+	BagForeverDB.lootFilterEnabled = false
+	SlashCmdList.BAGFOREVER("loot off")
+	expect(GetCVar() == "1", tag .. "switching Smart Loot off gives auto loot back even then")
+	leave()
+	SetCVar("autoLootDefault", "0")
+	play("Aren")
+	leave()
+	expect(GetCVar() == "0", tag .. "after that the player's own choice stays")
+	keepsLate = true
+
+	-- A file saved by 0.5.0 does not say which character it was
+	stored = { all = "0", Aren = "0", Bela = "0" }
+	play("Bela", { lootFilterEnabled = true, lootAutoLootRestore = "1" })
+	leave()
+	expect(GetCVar() == (perCharacter and "0" or "1"), tag .. (perCharacter and "0.5.0's note is not used for a character it may not belong to" or "0.5.0's note still gives auto loot back"))
+	play("Aren")
+	SlashCmdList.BAGFOREVER("loot off")
+	expect(GetCVar() == "1" and BagForeverDB.lootAutoLootRestore == nil, tag .. "switching Smart Loot off settles 0.5.0's note")
+
+	-- Combat
+	InCombatLockdown = function() return true end
+	play("Aren", { lootFilterEnabled = true })
+	InCombatLockdown = function() return false end
+	fire("PLAYER_REGEN_ENABLED")
+	expect(GetCVar() == "0", tag .. "after a login in combat it takes over when the fight ends")
+	SetCVar("autoLootDefault", "1")
+	fire("PLAYER_REGEN_ENABLED")
+	expect(GetCVar() == "1", tag .. "later fights leave the player's own choice alone")
+
+	GetCVar, SetCVar, UnitFullName, UnitName, C_CVar = oldGet, oldSet, oldFull, oldName, oldCVar
+end
+cvars.autoLootDefault = "1"
+
+-- 98d. Confirmation popups, with the game's own order: showing a popup again cancels the open one first
+do
+	local open
+	local oldShow = StaticPopup_Show
+	StaticPopup_Show = function(which, _, _, data)
+		local d = StaticPopupDialogs[which]
+		if open and open.which == which and d.OnCancel then d.OnCancel(open, open.data, "override") end
+		open = { which = which, data = data }
+		return open
+	end
+	local function press(accept)
+		local p, d = open, StaticPopupDialogs[open.which]
+		open = nil
+		if accept then d.OnAccept(p, p.data) elseif d.OnCancel then d.OnCancel(p, p.data, "clicked") end
+	end
+
+	-- Two quest items in a row
+	local function mk(id) return { itemID = id, stackCount = 1, hyperlink = ITEM_DB[id][2], iconFileID = ITEM_DB[id][10], quality = 1 } end
+	local oldLog, realms = C_QuestLog, { PvP = {} }
+	for i = 1, 7 do
+		realms.PvP["Alt" .. i] = { name = "Alt" .. i, realm = "PvP", class = "MAGE", money = i, bags = { [0] = { size = 16, items = { [1] = "4306;5" } } } }
+	end
+	C_QuestLog = { GetNumQuestLogEntries = function() return 0, 0 end, GetInfo = function() end }
+	fakeBags[0].items = { [1] = mk(91002), [2] = mk(91010) }
+	local fresh = login({ lang = "en", realms = realms })
+	local list = fresh.QuestClean.listStaleItems()
+	expect(#list == 2, "Two leftover quest items are listed")
+	local second = list[2]
+	fresh.Core.askDeleteQuestItem(list[1])
+	fresh.Core.askDeleteQuestItem(second)
+	press(true)
+	expect(fakeBags[0].items[second.slot] == nil and fakeBags[0].items[list[1].slot] ~= nil, "Asking for a second item while the popup is open deletes the second, and only that")
+	fresh.Core.askDeleteQuestItem(list[1])
+	press(false)
+	expect(fakeBags[0].items[list[1].slot] ~= nil, "Cancel deletes nothing")
+	C_QuestLog = oldLog
+	fakeBags[0].items = {}
+
+	-- Saved characters: eight of them, five rows
+	local win = BagForeverSettingsFrame
+	local function shown()
+		local t = {}
+		for _, row in ipairs(win._charRows) do if row:IsShown() then t[#t + 1] = row end end
+		return t
+	end
+	local seen = {}
+	local function look() for _, row in ipairs(shown()) do seen[row._fs:GetText():match("Alt%d") or "current"] = true end end
+	local function count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+	fresh.UI.toggleSettings()
+	look()
+	expect(#shown() == 5 and count(seen) == 5 and win._charRange:GetText() == "1-5 / 8", "Settings list five of eight characters and say so")
+	win._charNext._OnClick(win._charNext)
+	look()
+	expect(#shown() == 5 and count(seen) == 8 and win._charRange:GetText() == "4-8 / 8", "The arrow reaches the others")
+	win._inset._OnMouseWheel(win._inset, 1)
+	expect(win._charRange:GetText() == "3-7 / 8", "The mouse wheel scrolls the list")
+	win._charPrev._OnClick(win._charPrev)
+	expect(win._charRange:GetText() == "1-5 / 8", "The other arrow goes back to the top")
+
+	local row
+	for _, r in ipairs(shown()) do if r._fs:GetText():find("Alt", 1, true) then row = r end end
+	local name = row._fs:GetText():match("Alt%d")
+	row._del._OnClick(row._del)
+	expect(open and open.which == "BAGFOREVER_DELETE_CHARACTER" and StaticPopupDialogs[open.which].text:find(name, 1, true) ~= nil and realms.PvP[name] ~= nil,
+		"Del asks first and names the character")
+	press(false)
+	expect(realms.PvP[name] ~= nil, "Cancel keeps the character")
+	row._del._OnClick(row._del)
+	press(true)
+	expect(realms.PvP[name] == nil and win._charRange:GetText() == "1-5 / 7", "Delete removes the character and updates the list")
+	for i = 1, 7 do realms.PvP["Alt" .. i] = i <= 3 and realms.PvP["Alt" .. i] or nil end
+	fresh.UI.onCharacterDeleted()
+	expect(#shown() <= 4 and win._charRange:GetText() == "" and not win._charNext:IsShown(), "With five or fewer there is nothing to page")
+	StaticPopup_Show = oldShow
+end
+
+-- 99. A new install, and one where the button was hidden, on both clients of the TOC
+for _, client in ipairs({ { "WoW Forever", 18, nil, -1 }, { "Classic Era", 2, -1, -2 } }) do
+	WOW_PROJECT_ID, BANK_CONTAINER, KEYRING_CONTAINER = client[2], client[3], client[4]
+	local fresh, b, box = login(nil)
+	expect(fresh.IS_FOREVER == (client[2] == 18) and b and b:IsShown() and box:GetChecked() and BagForeverDB.showMinimap == true,
+		client[1] .. ": a new install shows the minimap button")
+	local _, _, _, x, y = b:GetPoint()
+	expect(BagForeverDB.minimapPos == 230 and math.abs(math.deg(math.atan2(y, x)) % 360 - 230) < 0.01,
+		client[1] .. ": on a new install the button starts at 230 degrees")
+	login({ minimapPos = 225 })
+	expect(BagForeverDB.minimapPos == 225, client[1] .. ": a place saved before, also the old default, is kept")
+	_, b, box = login({ showMinimap = false, minimapPos = 90 })
+	expect(b and not b:IsShown() and not box:GetChecked() and BagForeverDB.minimapPos == 90,
+		client[1] .. ": a hidden button stays hidden after the next login, and keeps its place")
+	SlashCmdList["BAGFOREVER"]("minimap")
+	expect(b:IsShown() and BagForeverDB.showMinimap == true, client[1] .. ": /bagf minimap brings it back")
 end
 
 print("SIM DONE")

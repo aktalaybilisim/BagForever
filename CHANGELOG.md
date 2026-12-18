@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.1
+
+- **The minimap button can be hidden:** Shift + left click on it hides it, and a chat line says how to bring it back. The new box "Show the minimap button" in the settings and `/bagf minimap` (`on` / `off`) hide and show it too.
+- **The bank moved to Shift + right click** on the minimap button; before, Shift with either button opened it. Left click (bags) and right click (search) are unchanged.
+- The minimap button's tooltip now names every click, how to hide it, and that it can be dragged.
+- On a new install the minimap button starts a little further round (230 degrees instead of 225), clear of Navigator Forever's. A button you already have stays where it is.
+- **Quest items you still need are no longer offered for deletion:** a quest that only wants something delivered has no objective line, so its letter or package was marked "not matched in active quests" and listed in the quest item cleanup. Now an item is not marked while a quest in your log might need it: one without objectives or a text the addon can read, one under a collapsed header, or one whose objectives or text name the item. This also holds for items of a finished quest, and for an item whose name the game has not loaded yet. So fewer leftovers are listed while you have such a quest.
+- **Search tags and the BoE badge work on WoW Forever:** item type, class, price and bind type were read with a function that client does not have, so `equip`, `weapon`, `armor`, `consumable`, `reagent`, `recipe` and prices such as `>50s` found nothing. Items saved before are completed as you use them.
+- **Bags opened in combat take clicks again** after you looked at another character; before, most slots stayed dead until you reopened the window after the fight.
+- A window you are dragging when a fight starts no longer sticks to the mouse.
+- With separate bags on WoW Forever, the second click on the backpack button, or its key, closes the bags instead of opening them again.
+- **Less work while the window is open:** a change reads each slot once and leaves the slot buttons where they are. Before, every button was hidden and placed again, which could close an open stack-split box.
+- The saved file no longer only grows: at login, records of items that none of your saved characters has any more are removed. Characters and what they own are not touched.
+- "Auto-open bags at vendor" can really be turned off. Bags you opened yourself then also stay open when you leave the merchant.
+- Smart Loot gives the game its auto loot setting back when you log out, so it is not left off after you disable or remove the addon. On Classic Era this is now remembered for each character. If you already used Smart Loot there, turn it off and on once on the character whose auto loot was on.
+- Asking to delete a second quest item while the first question is still open deletes the second item; before, nothing happened.
+- The settings list all saved characters, not only five (arrows or mouse wheel), and "Del" asks before it removes one.
+
 ## 0.5.0
 
 - **Reserved slots:** hold Alt and click a bag slot to reserve it; it gets a small padlock. An item in a reserved slot can't be sold (merchant or auction house), disenchanted or put in the bank from the bag window: the click does nothing and a red message says why. You can still enchant and repair it, and away from merchants, the auction house and the bank the slot works as usual.

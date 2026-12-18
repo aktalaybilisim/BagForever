@@ -64,33 +64,27 @@ function Store.bagToInvSlot(bag)
 	return nil
 end
 
+-- Returns isQuest, isStarter and what the game itself says about the slot: isQuestItem, questID (or nil), isActive.
 function Store.getSlotQuestInfo(bag, slot, info, isLive)
-	local isQuest, isStarter = false, false
-	if isLive then
-		local fn = (C_Container and C_Container.GetContainerItemQuestInfo) or GetContainerItemQuestInfo
-		if fn then
-			local ok, a, b, c = pcall(fn, bag, slot)
-			if ok and not isSecret(a) then
-				if type(a) == "table" then
-					local qid = (not isSecret(a.questID)) and tonumber(a.questID) or nil
-					local active = (not isSecret(a.isActive)) and a.isActive or false
-					if qid and qid > 0 and not active then isStarter = true end
-					if a.isQuestItem or (qid and qid > 0) then isQuest = true end
-				else
-					local qid = (not isSecret(b)) and tonumber(b) or nil
-					local active = (not isSecret(c)) and c or false
-					if qid and qid > 0 and not active then isStarter = true end
-					if a or (qid and qid > 0) then isQuest = true end
-				end
-			end
+	local nativeItem, nativeID, nativeActive = false, nil, false
+	local fn = isLive and ((C_Container and C_Container.GetContainerItemQuestInfo) or GetContainerItemQuestInfo)
+	if fn then
+		local ok, a, b, c = pcall(fn, bag, slot)
+		if ok and not isSecret(a) then
+			if type(a) == "table" then a, b, c = a.isQuestItem, a.questID, a.isActive end
+			nativeItem = a and true or false
+			local qid = (not isSecret(b)) and tonumber(b) or nil
+			if qid and qid > 0 then nativeID = qid end
+			nativeActive = (not isSecret(c)) and c and true or false
 		end
 	end
+	local isQuest = nativeItem or nativeID ~= nil
 	if not isQuest and info then
 		if info.classID == 12 or info.type == "Quest" then
 			isQuest = true
 		end
 	end
-	return isQuest, isStarter
+	return isQuest, nativeID ~= nil and not nativeActive, nativeItem, nativeID, nativeActive
 end
 
 function Store.getBankSlotPurchaseInfo(realm, charKey)
@@ -295,6 +289,13 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Shared Item Catalog (enables instant offline search by name even on cold client cache)
 
+-- WoW Forever has no global GetItemInfo, and Classic Era only with the old-API setting on.
+local function queryItemInfo(item)
+	local infoFn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+	if not infoFn then return false end
+	return pcall(infoFn, item)
+end
+
 function Store.rememberItem(itemID, link, icon, quality, name, itemType, subType, classID, sellPrice, bindType)
 	if not db or not itemID then return end
 	itemID = tonumber(itemID)
@@ -312,13 +313,14 @@ function Store.rememberItem(itemID, link, icon, quality, name, itemType, subType
 		name = parsedName
 	end
 
-	local needMeta = (not name or not icon or quality == nil
+	local needMeta = (not (name or rec.name) or not (icon or rec.icon)
+		or (quality == nil and rec.quality == nil)
 		or (not itemType and not rec.type)
 		or (classID == nil and rec.classID == nil)
 		or (sellPrice == nil and rec.sellPrice == nil)
 		or (bindType == nil and rec.bindType == nil))
-	if needMeta and GetItemInfo then
-		local ok, gName, gLink, gQual, _, _, gType, gSub, _, _, gIcon, gPrice, gClassID, _, gBindType = pcall(GetItemInfo, link or itemID)
+	if needMeta then
+		local ok, gName, gLink, gQual, _, _, gType, gSub, _, _, gIcon, gPrice, gClassID, _, gBindType = queryItemInfo(link or itemID)
 		if ok and gName and not isSecret(gName) then
 			name = name or gName
 			link = link or gLink
@@ -332,7 +334,7 @@ function Store.rememberItem(itemID, link, icon, quality, name, itemType, subType
 		end
 	end
 
-	if not icon then
+	if not (icon or rec.icon) then
 		local iconFn = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
 		if iconFn then
 			local ok, tex = pcall(iconFn, itemID)
@@ -366,8 +368,8 @@ function Store.getItemMeta(itemID, itemString)
 	local sellPrice = rec and rec.sellPrice
 	local bindType = rec and rec.bindType
 
-	if (not name or not icon or quality == nil or not itemType or classID == nil or sellPrice == nil or bindType == nil) and itemID and GetItemInfo then
-		local ok, gName, gLink, gQual, _, _, gType, gSub, _, _, gIcon, gPrice, gClassID, _, gBindType = pcall(GetItemInfo, itemString or itemID)
+	if (not name or not icon or quality == nil or not itemType or classID == nil or sellPrice == nil or bindType == nil) and itemID then
+		local ok, gName, gLink, gQual, _, _, gType, gSub, _, _, gIcon, gPrice, gClassID, _, gBindType = queryItemInfo(itemString or itemID)
 		if ok and gName and not isSecret(gName) then
 			name = name or gName
 			quality = quality ~= nil and quality or gQual
@@ -392,6 +394,7 @@ function Store.getItemMeta(itemID, itemString)
 	return {
 		itemID = itemID,
 		name = name or (itemID and ("Item #" .. tostring(itemID)) or ""),
+		unnamed = name == nil, -- the client has not loaded the item yet
 		quality = quality ~= nil and quality or 1,
 		icon = icon or "Interface\\Icons\\INV_Misc_QuestionMark",
 		link = link or itemString or (itemID and ("item:" .. tostring(itemID))),
@@ -403,6 +406,44 @@ function Store.getItemMeta(itemID, itemString)
 	}
 end
 
+-- Drop the records of items no saved character has any more, so the saved file does not only grow.
+local function pruneItems()
+	local keep = {}
+	local function keepItem(raw)
+		local id = P.decodeSlot(type(raw) == "table" and raw.s or raw)
+		if id then keep[id] = true end
+	end
+	local function keepAll(slotMap)
+		if type(slotMap) ~= "table" then return end
+		for _, raw in pairs(slotMap) do keepItem(raw) end
+	end
+	local function keepBags(bagMap)
+		if type(bagMap) ~= "table" then return end
+		for _, bagData in pairs(bagMap) do
+			if type(bagData) == "table" then
+				keepItem(bagData.link)
+				keepAll(bagData.items)
+			end
+		end
+	end
+	for _, chars in pairs(db.realms) do
+		for _, ch in pairs(type(chars) == "table" and chars or {}) do
+			if type(ch) == "table" then
+				keepBags(ch.bags)
+				keepBags(ch.bank)
+				keepAll(ch.equip)
+				keepAll(ch.mail)
+				for _, loan in pairs(type(ch.reservedLoan) == "table" and ch.reservedLoan or {}) do
+					if type(loan) == "table" and tonumber(loan.id) then keep[tonumber(loan.id)] = true end
+				end
+			end
+		end
+	end
+	for id in pairs(db.items) do
+		if not keep[id] then db.items[id] = nil end
+	end
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- Initialization & Scanning
 
@@ -410,6 +451,7 @@ function Store.init(savedDb)
 	db = savedDb
 	if type(db.realms) ~= "table" then db.realms = {} end
 	if type(db.items) ~= "table" then db.items = {} end
+	pruneItems() -- before the scans: the current character's own items are still known from last time
 	wipe(countsCache)
 	wipe(newSlots)
 	wipe(bagSnap)
@@ -1362,6 +1404,7 @@ function Store.getSlotInfo(realm, charKey, isBank, bag, slot)
 			icon = icon or meta.icon,
 			quality = quality ~= nil and quality or meta.quality,
 			name = meta.name,
+			unnamed = meta.unnamed,
 			type = meta.type,
 			subType = meta.subType,
 			classID = meta.classID,
@@ -1375,9 +1418,10 @@ function Store.getSlotInfo(realm, charKey, isBank, bag, slot)
 			isReadable = readable and true or false,
 			cached = false,
 		}
-		info.isQuest, info.isStarter = Store.getSlotQuestInfo(bag, slot, info, true)
+		local nativeItem, nativeID, nativeActive
+		info.isQuest, info.isStarter, nativeItem, nativeID, nativeActive = Store.getSlotQuestInfo(bag, slot, info, true)
 		if ns.QuestClean and ns.QuestClean.analyzeSlot then
-			local qa = ns.QuestClean.analyzeSlot(bag, slot, info, true)
+			local qa = ns.QuestClean.analyzeSlot(bag, slot, info, nativeItem, nativeID, nativeActive)
 			if qa then
 				info.isQuest = true
 				if qa.status == "starter" then

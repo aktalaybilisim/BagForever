@@ -312,18 +312,50 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Smart Vendor-Price Loot Filter (skips cheap junk below db.lootMinPrice during LOOT_READY)
 
+local autoLootPending = false
+
+-- lootAutoLootRestore = "1" says that the game's auto loot was on and Smart Loot turned it off. It is kept where the game
+-- keeps the setting: with the character on Classic Era, once for all characters on WoW Forever.
+local function autoLootNote()
+	local infoFn = C_CVar and C_CVar.GetCVarInfo
+	if infoFn then
+		local ok, _, _, _, perCharacter = pcall(infoFn, "autoLootDefault")
+		if ok and perCharacter == false then return db end
+	end
+	local _, _, ch = Store.current()
+	return ch or db
+end
+
 function Sort.syncAutoLoot()
-	if not db or inCombat() or not GetCVar or not SetCVar then return end
+	if not db or not GetCVar or not SetCVar then return end
+	if inCombat() then
+		autoLootPending = true
+		return
+	end
+	autoLootPending = false
+	local note = autoLootNote()
 	if db.lootFilterEnabled then
 		local ok, cur = pcall(GetCVar, "autoLootDefault")
 		if ok and tostring(cur) == "1" then
-			db.lootAutoLootRestore = "1"
+			note.lootAutoLootRestore = "1"
 			pcall(SetCVar, "autoLootDefault", "0")
 		end
-	elseif db.lootAutoLootRestore == "1" then
+	elseif note.lootAutoLootRestore == "1" or db.lootAutoLootRestore == "1" then
+		-- 0.5.0 kept the note in db on both clients, without saying which character it was.
 		pcall(SetCVar, "autoLootDefault", "1")
-		db.lootAutoLootRestore = nil
+		note.lootAutoLootRestore, db.lootAutoLootRestore = nil, nil
 	end
+end
+
+function Sort.onCombatEnd()
+	if autoLootPending then Sort.syncAutoLoot() end
+end
+
+-- At logout the game gets its auto loot back, so it is not left off when the addon is disabled or removed.
+-- Sort.init turns it off again at the next login. The note stays, in case the game does not save a setting changed this late.
+function Sort.restoreAutoLoot()
+	if not db or not SetCVar or autoLootNote().lootAutoLootRestore ~= "1" then return end
+	pcall(SetCVar, "autoLootDefault", "1")
 end
 
 function Sort.shouldLootSlot(slotType, quality, sellPrice, quantity, isQuest, itemType, classID)
@@ -465,30 +497,43 @@ Sort.onLootReady = Sort.onLootOpened
 -- ---------------------------------------------------------------------------------------------
 -- Cheap Junk Detection & Hardware-Safe One-Click Delete (never triggers ADDON_ACTION_BLOCKED)
 
-function Sort.listCheapJunk()
+-- known[bag][slot]: slots the caller has just read (false = empty); the others are read here.
+function Sort.listCheapJunk(known)
 	local list = {}
 	if not db then return list end
 	local minPrice = tonumber(db.lootMinPrice) or 50
 	if minPrice <= 0 then return list end
 
+	local function add(bag, slot, itemID, name, link, count, sellPrice)
+		if type(sellPrice) ~= "number" or sellPrice <= 0 then return end
+		local totalPrice = sellPrice * math.max(1, count or 1)
+		if totalPrice < minPrice then
+			list[#list + 1] = {
+				bag = bag,
+				slot = slot,
+				itemID = itemID,
+				name = name,
+				link = link,
+				count = count or 1,
+				totalPrice = totalPrice,
+			}
+		end
+	end
+
 	for bag = ns.BACKPACK_BAG, ns.REGULAR_BAG_SLOTS do
 		local size = Store.getBagNumSlots(bag)
 		for slot = 1, size do
-			local itemID, count, link, _, quality, locked = Store.getLiveContainerItem(bag, slot)
-			if itemID and not locked and not isProtectedSlot(bag, slot) then
-				local d = getItemDetails(link or itemID, quality)
-				if d.quality == 0 and not isQuestSlot(bag, slot, d) and type(d.sellPrice) == "number" and d.sellPrice > 0 then
-					local totalPrice = d.sellPrice * math.max(1, count or 1)
-					if totalPrice < minPrice then
-						list[#list + 1] = {
-							bag = bag,
-							slot = slot,
-							itemID = itemID,
-							name = d.name,
-							link = link,
-							count = count or 1,
-							totalPrice = totalPrice,
-						}
+			local info = known and known[bag] and known[bag][slot]
+			if info then
+				if info.quality == 0 and not info.isLocked and not info.isQuest and not isProtectedSlot(bag, slot) then
+					add(bag, slot, info.itemID, info.name, info.link, info.count, info.sellPrice)
+				end
+			elseif info == nil then
+				local itemID, count, link, _, quality, locked = Store.getLiveContainerItem(bag, slot)
+				if itemID and not locked and not isProtectedSlot(bag, slot) then
+					local d = getItemDetails(link or itemID, quality)
+					if d.quality == 0 and not isQuestSlot(bag, slot, d) then
+						add(bag, slot, itemID, d.name, link, count, d.sellPrice)
 					end
 				end
 			end

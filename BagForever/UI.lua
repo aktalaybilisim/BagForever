@@ -95,17 +95,17 @@ local function createBlizzardWindow(name, width, height, saveKey)
 	drag:SetScript("OnDragStart", function()
 		if not inCombat() then f:StartMoving() end
 	end)
+	-- Also when a fight began during the drag: the window is not protected, and would stick to the mouse.
 	drag:SetScript("OnDragStop", function()
-		if not inCombat() then
-			f:StopMovingOrSizing()
-			if db and saveKey and f.GetPoint then
-				local point, _, relPoint, x, y = f:GetPoint()
-				if point then
-					db[saveKey] = { point = point, rel = relPoint or point, x = math.floor((x or 0) + 0.5), y = math.floor((y or 0) + 0.5) }
-				end
+		f:StopMovingOrSizing()
+		if db and saveKey and f.GetPoint then
+			local point, _, relPoint, x, y = f:GetPoint()
+			if point then
+				db[saveKey] = { point = point, rel = relPoint or point, x = math.floor((x or 0) + 0.5), y = math.floor((y or 0) + 0.5) }
 			end
 		end
 	end)
+	f._dragHandle = drag
 
 	if name and UISpecialFrames then
 		tinsert(UISpecialFrames, name)
@@ -486,7 +486,8 @@ end
 local function updateSlotButton(btn, info, family, query, focusedBag, bagName)
 	btn._info = info
 	btn._cached = (info and info.cached) or (btn._forceCached and true or false)
-	if btn.SetMouseClickEnabled and btn._clickOff ~= btn._cached and not inCombat() then
+	-- Also in combat: slot buttons are not protected, and a click must reach the item the slot now shows.
+	if btn.SetMouseClickEnabled and btn._clickOff ~= btn._cached then
 		if pcall(btn.SetMouseClickEnabled, btn, not btn._cached) then btn._clickOff = btn._cached end
 	end
 	btn.hasItem = info and true or false
@@ -1085,9 +1086,14 @@ local function createContainerWindow(name, isBank, saveKey)
 			local closeBank = (C_Bank and C_Bank.CloseBankFrame) or CloseBankFrame
 			if closeBank then pcall(closeBank) end
 		end
-		-- Once both windows are closed, the next open shows the current character again.
+		-- Once both windows are closed, the next open shows the current character again. The bags are laid out for them
+		-- now (or right after the fight), because opening in combat keeps the slots where they are.
 		if not ((bagWin and bagWin:IsShown()) or (bankWin and bankWin:IsShown())) then
-			viewRealm, viewCharKey = Store.current()
+			local r, k = Store.current()
+			if viewRealm ~= r or viewCharKey ~= k then
+				viewRealm, viewCharKey = r, k
+				UI.refreshContainerWindow(bagWin, true)
+			end
 		end
 	end)
 
@@ -1429,6 +1435,15 @@ local function appendSpecialSections(dst, entries)
 	end
 end
 
+local function sameList(a, b)
+	if not a or #a ~= #b then return false end
+	for i = 1, #b do
+		if a[i] ~= b[i] then return false end
+	end
+	return true
+end
+
+-- relayout: place every slot again even if nothing seems to have moved.
 function UI.refreshContainerWindow(win, relayout)
 	if not win or not db then return end
 	local realm, charKey, ch = getViewedChar()
@@ -1503,6 +1518,13 @@ function UI.refreshContainerWindow(win, relayout)
 	local specialSlots, reagentSlots, rawSections = {}, {}, {}
 	local slotLookup, slotOrderList = {}, {}
 	local keyBagInfos = {}
+	local known = {} -- known[bag][slot] = info, or false for an empty slot: read once, used by the lists below as well
+	local function readSlot(bag, slot)
+		local info = Store.getSlotInfo(realm, charKey, win._isBank, bag, slot)
+		known[bag] = known[bag] or {}
+		known[bag][slot] = info or false
+		return info
+	end
 
 	for bi = 1, #bagInfos do
 		local biInfo = bagInfos[bi]
@@ -1512,14 +1534,14 @@ function UI.refreshContainerWindow(win, relayout)
 				local maxUsed = 0
 				local allKeyEntries = {}
 				for slot = 1, size do
-					local info = Store.getSlotInfo(realm, charKey, win._isBank, bag, slot)
+					local info = readSlot(bag, slot)
 					if info then maxUsed = slot end
 					allKeyEntries[slot] = { bag = bag, slot = slot, family = family, bagName = bagName, info = info }
 				end
 				keyBagInfos[#keyBagInfos + 1] = { size = size, maxUsed = maxUsed, entries = allKeyEntries }
 			elseif useVisualSort and computeFreshSort then
 				for slot = 1, size do
-					local info = Store.getSlotInfo(realm, charKey, win._isBank, bag, slot)
+					local info = readSlot(bag, slot)
 					local entry = { bag = bag, slot = slot, family = family, kind = kind, bagName = bagName, tone = tone, info = info }
 					if kind == "reagent" then
 						entry.sort = info and ns.Sort and ns.Sort.classifyItem(bag, slot, info, live) or nil
@@ -1544,7 +1566,7 @@ function UI.refreshContainerWindow(win, relayout)
 				-- Pinned visual snapshot mode: keeps sorted grid positions intact while letting the user
 				-- freely drag & drop items into ANY empty slot or swap any two items!
 				for slot = 1, size do
-					local info = Store.getSlotInfo(realm, charKey, win._isBank, bag, slot)
+					local info = readSlot(bag, slot)
 					local code = packSlot(bag, slot)
 					local entry = { bag = bag, slot = slot, family = family, kind = kind, bagName = bagName, tone = tone, info = info, code = code }
 					slotLookup[code] = entry
@@ -1558,7 +1580,7 @@ function UI.refreshContainerWindow(win, relayout)
 					rawSections[#rawSections + 1] = sec
 				end
 				for slot = 1, size do
-					local info = Store.getSlotInfo(realm, charKey, win._isBank, bag, slot)
+					local info = readSlot(bag, slot)
 					sec.entries[#sec.entries + 1] = { bag = bag, slot = slot, family = family, bagName = bagName, tone = tone, info = info }
 				end
 			end
@@ -1786,18 +1808,23 @@ function UI.refreshContainerWindow(win, relayout)
 		if #keyList > 0 then sections[#sections + 1] = { kind = "key", entries = keyList } end
 	end
 
+	-- Slots are only placed again when their order or the sizes changed. Hiding a button drops a click held on it and
+	-- closes its stack-split box, so a slot that stays in the window is never hidden either.
 	local step = slotSize + gap
-	local canLayout = relayout and not inCombat()
-	if relayout and inCombat() then layoutPendingAfterCombat = true end
-
-	if canLayout then
-		for _, map in pairs(win._slotsByBag) do
-			for _, btn in pairs(map) do btn:Hide() end
-		end
-		if win._dividers then
-			for i = 1, #win._dividers do win._dividers[i]:Hide() end
+	local layout = { cols, slotSize, gap, barH, gridW, gridH, live and 1 or 0 }
+	for si = 1, #sections do
+		local sec = sections[si]
+		layout[#layout + 1] = sec.kind
+		layout[#layout + 1] = sec.tone and sec.tone.key or ""
+		layout[#layout + 1] = #sec.entries
+		for ei = 1, #sec.entries do
+			layout[#layout + 1] = packSlot(sec.entries[ei].bag, sec.entries[ei].slot)
 		end
 	end
+	local needLayout = relayout or not sameList(win._layout, layout)
+	local canLayout = needLayout and not inCombat()
+	if needLayout and inCombat() then layoutPendingAfterCombat = true end
+	local placed = {}
 
 	-- Place each section (Normal -> Junk -> Reagent -> Keyring) with clean dividers and zero server moves
 	local row, extraY, divIdx = 0, 0, 0
@@ -1850,6 +1877,7 @@ function UI.refreshContainerWindow(win, relayout)
 					btn:ClearAllPoints()
 					btn:SetPoint("TOPLEFT", win._grid, "TOPLEFT", col * step, -(row * step + extraY))
 					btn:Show()
+					placed[btn] = true
 				end
 				updateSlotButton(btn, e.info, e.family, win._query, win._focusedBag, e.bagName)
 				col = col + 1
@@ -1860,6 +1888,16 @@ function UI.refreshContainerWindow(win, relayout)
 			end
 		end
 		if col > 0 then row = row + 1 end
+	end
+
+	if canLayout then
+		for _, map in pairs(win._slotsByBag) do
+			for _, btn in pairs(map) do
+				if not placed[btn] then btn:Hide() end
+			end
+		end
+		for i = divIdx + 1, #win._dividers do win._dividers[i]:Hide() end
+		win._layout = layout
 	end
 
 	if win._sortBtn then
@@ -1894,7 +1932,7 @@ function UI.refreshContainerWindow(win, relayout)
 
 	if win._delJunkBtn then
 		if live and ns.Sort and ns.Sort.listCheapJunk then
-			local cheap = ns.Sort.listCheapJunk()
+			local cheap = ns.Sort.listCheapJunk(known)
 			win._delJunkBtn:Show()
 			if #cheap > 0 then
 				setText(win._delJunkBtn, string.format(L("Çöp Sil (%d)", "Del (%d)"), #cheap))
@@ -1911,7 +1949,7 @@ function UI.refreshContainerWindow(win, relayout)
 	end
 	if win._questCleanBtn then
 		if live and (db and db.markStaleQuestItems ~= false) and gridW >= 340 and ns.QuestClean and ns.QuestClean.listStaleItems then
-			local stale = ns.QuestClean.listStaleItems()
+			local stale = ns.QuestClean.listStaleItems(known)
 			if #stale > 0 then
 				setText(win._questCleanBtn, string.format(L("Görev (%d)", "Quest (%d)"), #stale))
 				win._questCleanBtn:Show()
@@ -2637,14 +2675,30 @@ local function createCheck(parent, x, y, key, labelText, onToggle)
 	return cb
 end
 
+local CHAR_ROWS = 5
+
+local function setButtonActive(btn, active)
+	if active then btn:Enable() else btn:Disable() end
+	btn:SetAlpha(active and 1.0 or 0.45)
+end
+
 local function refreshSettingsChars()
 	if not settingsWin or not settingsWin._charRows then return end
 	local chars = Store.listCharacters({ sameRealmOnly = false, sameFactionOnly = false })
 	for i = 1, #settingsWin._charRows do settingsWin._charRows[i]:Hide() end
 
-	local maxShow = math.min(#chars, 5)
+	local offset = math.max(0, math.min(settingsWin._charOffset or 0, #chars - CHAR_ROWS))
+	settingsWin._charOffset = offset
+	local maxShow = math.min(#chars, CHAR_ROWS)
+	local paged = #chars > CHAR_ROWS
+	settingsWin._charPrev:SetShown(paged)
+	settingsWin._charNext:SetShown(paged)
+	setButtonActive(settingsWin._charPrev, offset > 0)
+	setButtonActive(settingsWin._charNext, offset + CHAR_ROWS < #chars)
+	settingsWin._charRange:SetText(paged and string.format("%d-%d / %d", offset + 1, offset + maxShow, #chars) or "")
+
 	for i = 1, maxShow do
-		local c = chars[i]
+		local c = chars[offset + i]
 		local row = settingsWin._charRows[i]
 		if not row then
 			row = CreateFrame("Frame", nil, settingsWin._inset)
@@ -2656,20 +2710,28 @@ local function refreshSettingsChars()
 			row._fs, row._del = fs, del
 			settingsWin._charRows[i] = row
 		end
-		row:SetPoint("TOPLEFT", 10, -454 - (i - 1) * 22)
+		row:SetPoint("TOPLEFT", 10, -476 - (i - 1) * 22)
 		setText(row._fs, ns.colorizeClass(c.name, c.class) .. " |cff888888(" .. c.realm .. ")|r")
 		row._del:SetShown(not c.isCurrent)
 		row._del:SetScript("OnClick", function()
-			Store.deleteCharacter(c.realm, c.charKey)
-			refreshSettingsChars()
-			UI.refreshAll()
+			if ns.Core and ns.Core.askDeleteCharacter then ns.Core.askDeleteCharacter(c) end
 		end)
 		row:Show()
 	end
 end
 
+local function scrollSettingsChars(step)
+	settingsWin._charOffset = (settingsWin._charOffset or 0) + step
+	refreshSettingsChars()
+end
+
+function UI.onCharacterDeleted()
+	refreshSettingsChars()
+	UI.refreshAll()
+end
+
 local function buildSettingsWindow()
-	settingsWin = createBlizzardWindow("BagForeverSettingsFrame", 410, 652, nil)
+	settingsWin = createBlizzardWindow("BagForeverSettingsFrame", 410, 674, nil)
 	settingsWin._charRows = {}
 	settingsWin._checks = {}
 	setWindowTitle(settingsWin, "Bag Forever v" .. ns.VERSION .. " - " .. L("Ayarlar", "Settings"))
@@ -2698,6 +2760,9 @@ local function buildSettingsWindow()
 	end)
 	addOpt("showKeyring", "Anahtarlığı çantaya dahil et", "Include Keyring in bags", function()
 		UI.refreshBags(true)
+	end)
+	addOpt("showMinimap", "Minimap düğmesini göster", "Show the minimap button", function(v)
+		UI.setMinimapShown(v)
 	end)
 	addOpt("highlightNewItems", "Yeni gelen eşyaları parlat", "Highlight newly acquired items", function(v)
 		if not v and Store.clearAllNewItems then Store.clearAllNewItems() end
@@ -2830,8 +2895,19 @@ local function buildSettingsWindow()
 	qcBtn:SetPoint("LEFT", enBtn, "RIGHT", 14, 0)
 
 	local charsTitle = inset:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	charsTitle:SetPoint("TOPLEFT", 12, -434)
+	charsTitle:SetPoint("TOPLEFT", 12, -456)
 	setText(charsTitle, L("Kayıtlı Karakterler", "Saved Characters"))
+
+	-- More characters than rows: page with the buttons or scroll with the mouse wheel
+	local charNext = createButton(inset, 24, 20, ">", function() scrollSettingsChars(CHAR_ROWS) end)
+	charNext:SetPoint("TOPRIGHT", inset, "TOPLEFT", 315, -452)
+	local charRange = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	charRange:SetPoint("RIGHT", charNext, "LEFT", -6, 0)
+	local charPrev = createButton(inset, 24, 20, "<", function() scrollSettingsChars(-CHAR_ROWS) end)
+	charPrev:SetPoint("RIGHT", charRange, "LEFT", -6, 0)
+	settingsWin._charPrev, settingsWin._charRange, settingsWin._charNext = charPrev, charRange, charNext
+	inset:EnableMouseWheel(true)
+	inset:SetScript("OnMouseWheel", function(_, delta) scrollSettingsChars(-delta) end)
 
 	settingsWin:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
 	settingsWin:Hide()
@@ -2859,7 +2935,7 @@ local MINIMAP_SHAPES = {
 
 local function updateMinimapPos()
 	if not minimapBtn or not Minimap then return end
-	local angle = math.rad(db.minimapPos or 225)
+	local angle = math.rad(db.minimapPos or ns.DEFAULTS.minimapPos)
 	local cosA, sinA = math.cos(angle), math.sin(angle)
 	local q = 1
 	if cosA < 0 then q = q + 1 end
@@ -2887,6 +2963,15 @@ local function updateMinimapPos()
 	minimapBtn:SetPoint("CENTER", Minimap, "CENTER", x, y)
 end
 
+-- Shows or hides the button and remembers it (the settings box, /bagf minimap and the click on the button itself).
+function UI.setMinimapShown(on)
+	db.showMinimap = on and true or false
+	if minimapBtn then minimapBtn:SetShown(db.showMinimap) end
+	if settingsWin and settingsWin._checks.showMinimap then
+		settingsWin._checks.showMinimap:SetChecked(db.showMinimap)
+	end
+end
+
 local function buildMinimapButton()
 	if not Minimap then return end
 	minimapBtn = CreateFrame("Button", "BagForeverMinimapButton", Minimap)
@@ -2909,6 +2994,7 @@ local function buildMinimapButton()
 	minimapBtn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight", "ADD")
 
 	minimapBtn:SetScript("OnDragStart", function(self)
+		if GameTooltip then GameTooltip:Hide() end
 		self:SetScript("OnUpdate", function()
 			if not (GetCursorPosition and Minimap.GetCenter) then return end
 			local mx, my = Minimap:GetCenter()
@@ -2921,9 +3007,18 @@ local function buildMinimapButton()
 		end)
 	end)
 	minimapBtn:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+	minimapBtn:SetScript("OnHide", function(self) self:SetScript("OnUpdate", nil) end)
 
 	minimapBtn:SetScript("OnClick", function(_, button)
-		if IsShiftKeyDown and IsShiftKeyDown() then
+		local shift = IsShiftKeyDown and IsShiftKeyDown()
+		if shift and button == "LeftButton" then
+			if GameTooltip then GameTooltip:Hide() end
+			UI.setMinimapShown(false)
+			if ns.Print then
+				ns.Print(L("Minimap düğmesi gizlendi. Geri getirmek için: /bagf minimap ya da Ayarlar (/bagf ayar).",
+					"The minimap button is hidden. To bring it back: /bagf minimap or the settings (/bagf settings)."))
+			end
+		elseif shift then
 			UI.toggleBank()
 		elseif button == "RightButton" then
 			UI.toggleSearch()
@@ -2937,7 +3032,9 @@ local function buildMinimapButton()
 		GameTooltip:AddLine("Bag Forever v" .. ns.VERSION, 1, 0.82, 0)
 		GameTooltip:AddLine(ns.T(L("Sol tık: Çantayı aç/kapat", "Left click: Toggle bags")), 1, 1, 1)
 		GameTooltip:AddLine(ns.T(L("Sağ tık: Tüm karakterlerde ara", "Right click: Search all characters")), 1, 1, 1)
-		GameTooltip:AddLine(ns.T(L("Shift+Tık: Bankayı aç (çevrimdışı dahil)", "Shift+Click: Toggle bank (offline)")), 1, 1, 1)
+		GameTooltip:AddLine(ns.T(L("Shift + sağ tık: Bankayı aç/kapat (çevrimdışı dahil)", "Shift + right click: Toggle bank (offline too)")), 1, 1, 1)
+		GameTooltip:AddLine(ns.T(L("Shift + sol tık: Bu düğmeyi gizle", "Shift + left click: Hide this button")), 1, 1, 1)
+		GameTooltip:AddLine(ns.T(L("Sürükle: Yerini değiştir", "Drag: Move it")), 0.8, 0.8, 0.8)
 		GameTooltip:Show()
 	end)
 	minimapBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -2982,6 +3079,7 @@ function UI.init(savedDb)
 
 	if ns.Core and ns.Core.on then
 		ns.Core.on("PLAYER_REGEN_ENABLED", function()
+			if ns.Sort and ns.Sort.onCombatEnd then ns.Sort.onCombatEnd() end
 			if layoutPendingAfterCombat then
 				layoutPendingAfterCombat = false
 				UI.refreshBags(true)
@@ -2994,15 +3092,18 @@ end
 function UI.showBags()
 	if not bagWin then return end
 	if not bagWin:IsShown() then
-		UI.refreshContainerWindow(bagWin, not inCombat())
+		UI.refreshContainerWindow(bagWin, true)
 		bagWin:Show()
 	else
 		UI.refreshContainerWindow(bagWin, false)
 	end
 end
 
+-- Returns true when the window was open.
 function UI.hideBags()
-	if bagWin and bagWin:IsShown() then bagWin:Hide() end
+	if not (bagWin and bagWin:IsShown()) then return false end
+	bagWin:Hide()
+	return true
 end
 
 function UI.toggleBags()
@@ -3012,7 +3113,7 @@ end
 
 function UI.showBank()
 	if not bankWin then return end
-	UI.refreshContainerWindow(bankWin, not inCombat())
+	UI.refreshContainerWindow(bankWin, true)
 	bankWin:Show()
 end
 
@@ -3130,6 +3231,7 @@ function UI.toggleSettings()
 		if settingsWin._priceVal and db then
 			setText(settingsWin._priceVal, P.formatMoney(db.lootMinPrice or 50, "icons"))
 		end
+		settingsWin._charOffset = 0
 		refreshSettingsChars()
 		settingsWin:Show()
 	end
@@ -3137,13 +3239,13 @@ end
 
 function UI.refreshBags(relayout)
 	if bagWin and (bagWin:IsShown() or relayout) then
-		UI.refreshContainerWindow(bagWin, (relayout or (db and db.visualSort)) and true or false)
+		UI.refreshContainerWindow(bagWin, relayout)
 	end
 end
 
 function UI.refreshBank(relayout)
 	if bankWin and (bankWin:IsShown() or relayout) then
-		UI.refreshContainerWindow(bankWin, (relayout or (db and db.visualSort)) and true or false)
+		UI.refreshContainerWindow(bankWin, relayout)
 	end
 end
 

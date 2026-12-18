@@ -220,24 +220,18 @@ function Core.askBuyBankSlot(cost)
 	end
 end
 
-local pendingQuestDelete = nil
-
+-- The request travels as the popup's data: asking for a second item cancels the open popup first.
 StaticPopupDialogs["BAGFOREVER_DELETE_QUEST_ITEM"] = {
 	text = "",
 	button1 = "Delete",
 	button2 = "Cancel",
-	OnAccept = function()
-		local req = pendingQuestDelete
-		pendingQuestDelete = nil
+	OnAccept = function(_, req)
 		if not (req and ns.QuestClean and ns.QuestClean.deleteSlot) then return end
 		ns.QuestClean.deleteSlot(req.bag, req.slot, req.itemID)
 		if ns.UI then
 			if ns.UI.refreshQuestClean then ns.UI.refreshQuestClean() end
 			if ns.UI.refreshBags then ns.UI.refreshBags(false) end
 		end
-	end,
-	OnCancel = function()
-		pendingQuestDelete = nil
 	end,
 	timeout = 0,
 	whileDead = false,
@@ -255,7 +249,6 @@ function Core.askDeleteQuestItem(entry)
 		Print(L("Önce imleçteki eşyayı bırakın.", "Drop the item on your cursor first."))
 		return
 	end
-	pendingQuestDelete = { bag = entry.bag, slot = entry.slot, itemID = entry.itemID }
 	local itemLabel = entry.link or entry.name or ("Item #" .. tostring(entry.itemID))
 	if entry.count and entry.count > 1 then
 		itemLabel = itemLabel .. " |cffffd100x" .. tostring(entry.count) .. "|r"
@@ -275,7 +268,40 @@ function Core.askDeleteQuestItem(entry)
 	d.button1 = ns.T(L("Sil", "Delete"))
 	d.button2 = ns.T(L("İptal", "Cancel"))
 	if StaticPopup_Show then
-		local ok, dialog = pcall(StaticPopup_Show, "BAGFOREVER_DELETE_QUEST_ITEM")
+		local req = { bag = entry.bag, slot = entry.slot, itemID = entry.itemID }
+		local ok, dialog = pcall(StaticPopup_Show, "BAGFOREVER_DELETE_QUEST_ITEM", nil, nil, req)
+		if ok and dialog and dialog.SetFrameStrata then dialog:SetFrameStrata("FULLSCREEN_DIALOG") end
+	end
+end
+
+StaticPopupDialogs["BAGFOREVER_DELETE_CHARACTER"] = {
+	text = "",
+	button1 = "Delete",
+	button2 = "Cancel",
+	OnAccept = function(_, req)
+		if not req then return end
+		if Store.deleteCharacter(req.realm, req.charKey) and ns.UI and ns.UI.onCharacterDeleted then
+			ns.UI.onCharacterDeleted()
+		end
+	end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+	preferredIndex = 3,
+}
+
+function Core.askDeleteCharacter(c)
+	if type(c) ~= "table" or not c.realm or not c.charKey then return end
+	local d = StaticPopupDialogs["BAGFOREVER_DELETE_CHARACTER"]
+	d.text = ns.T(L("Bu karakterin kayıtları silinsin mi?", "Delete the saved data of this character?"))
+		.. "\n\n" .. ns.T(ns.colorizeClass(c.name, c.class)) .. " |cff888888(" .. ns.T(c.realm) .. ")|r\n\n"
+		.. ns.T(L("Çanta, banka, ekipman ve posta bilgisi o karakterle oynadıkça yeniden kaydedilir. Rezerve slotları geri gelmez.",
+			"Bags, bank, gear and mail are saved again as you play that character. Its reserved slots do not come back."))
+	d.button1 = ns.T(L("Sil", "Delete"))
+	d.button2 = ns.T(L("İptal", "Cancel"))
+	if StaticPopup_Show then
+		local req = { realm = c.realm, charKey = c.charKey }
+		local ok, dialog = pcall(StaticPopup_Show, "BAGFOREVER_DELETE_CHARACTER", nil, nil, req)
 		if ok and dialog and dialog.SetFrameStrata then dialog:SetFrameStrata("FULLSCREEN_DIALOG") end
 	end
 end
@@ -434,6 +460,17 @@ local function installOverrides()
 		return ok and type(s) == "string" and s:find(pattern, 1, true) ~= nil
 	end
 
+	-- With separate bags, Forever's ToggleBackpack and ToggleBag(0) close an open backpack through CloseAllBags. The window
+	-- closed by that hook must not be opened again by the toggle's own hook, which runs right after it.
+	local closedAt
+	local function justClosed()
+		return closedAt ~= nil and closedAt == GetTime()
+	end
+	-- Blizzard's merchant window opens and closes the bags itself.
+	local function leaveToPlayer(frame)
+		return frame ~= nil and frame == MerchantFrame and not db.autoOpenAtVendor
+	end
+
 	if ToggleAllBags then
 		pcall(hooksecurefunc, "ToggleAllBags", function()
 			if not db.replaceBags or stackHas("Manager") then return end
@@ -442,7 +479,8 @@ local function installOverrides()
 	end
 	if ToggleBackpack then
 		pcall(hooksecurefunc, "ToggleBackpack", function()
-			if not db.replaceBags or stackHas("ToggleAllBags") or stackHas("Manager") then return end
+			-- OpenAllBags opens the backpack through ToggleBackpack; its own hook below decides what our window does.
+			if not db.replaceBags or justClosed() or stackHas("ToggleAllBags") or stackHas("OpenAllBags") or stackHas("Manager") then return end
 			if ns.UI and ns.UI.toggleBags then ns.UI.toggleBags() end
 		end)
 	end
@@ -452,21 +490,21 @@ local function installOverrides()
 			if stackHas("OpenBackpack") or stackHas("ToggleBackpack") or stackHas("ToggleAllBags") or stackHas("Manager") then return end
 			if ns.isBankBag(bag) then
 				if ns.UI and ns.UI.toggleBank then ns.UI.toggleBank() end
-			else
+			elseif not justClosed() then
 				if ns.UI and ns.UI.toggleBags then ns.UI.toggleBags() end
 			end
 		end)
 	end
 	if OpenAllBags then
-		pcall(hooksecurefunc, "OpenAllBags", function()
-			if not db.replaceBags then return end
+		pcall(hooksecurefunc, "OpenAllBags", function(frame)
+			if not db.replaceBags or leaveToPlayer(frame) then return end
 			if ns.UI and ns.UI.showBags then ns.UI.showBags() end
 		end)
 	end
 	if CloseAllBags then
-		pcall(hooksecurefunc, "CloseAllBags", function()
-			if not db.replaceBags then return end
-			if ns.UI and ns.UI.hideBags then ns.UI.hideBags() end
+		pcall(hooksecurefunc, "CloseAllBags", function(frame)
+			if not db.replaceBags or leaveToPlayer(frame) then return end
+			if ns.UI and ns.UI.hideBags and ns.UI.hideBags() then closedAt = GetTime() end
 		end)
 	end
 	if ShowUIPanel then
@@ -653,6 +691,11 @@ local function onSlash(raw)
 			if rest == "on" or rest == "ac" then on = true elseif rest == "off" or rest == "kapat" then on = false end
 			ns.Reserve.setEnabled(on)
 		end
+	elseif cmd == "minimap" then
+		local on = db.showMinimap == false
+		if rest == "on" or rest == "ac" then on = true elseif rest == "off" or rest == "kapat" then on = false end
+		if ns.UI and ns.UI.setMinimapShown then ns.UI.setMinimapShown(on) end
+		Print(L("Minimap düğmesi: ", "Minimap button: ") .. (on and L("Açık", "On") or L("Kapalı", "Off")))
 	elseif cmd == "options" or cmd == "config" or cmd == "ayar" or cmd == "settings" then
 		if ns.UI and ns.UI.toggleSettings then ns.UI.toggleSettings() end
 	elseif cmd == "lang" or cmd == "dil" then
@@ -690,8 +733,8 @@ local function onSlash(raw)
 		if ns.UI and ns.UI.resetPositions then ns.UI.resetPositions() end
 		Print(L("Pencere konumları sıfırlandı.", "Window positions reset."))
 	elseif cmd == "help" or cmd == "yardim" then
-		Print(L("/bagf — çanta | /bagf bank — banka | /bagf posta — posta kutusu & kalan gün | /bagf gorevtemizle — eski görev eşyaları | /bagf sort — düzenle | /bagf rezerv — rezerve slot koruması | /bagf copsil — ucuz çöp sil | /bagf loot — akıllı loot | /bagf fiyat 1s — eşik | /bagf ara [isim] | /bagf gold | /bagf lang tr|en",
-			"/bagf — bags | /bagf bank — bank | /bagf mail — mailbox & days left | /bagf questclean — stale quest items | /bagf sort — sort | /bagf reserve — reserved slot protection | /bagf deljunk — delete cheap junk | /bagf loot — smart loot | /bagf price 1s — limit | /bagf search [name] | /bagf gold | /bagf lang tr|en"))
+		Print(L("/bagf — çanta | /bagf bank — banka | /bagf posta — posta kutusu & kalan gün | /bagf gorevtemizle — eski görev eşyaları | /bagf sort — düzenle | /bagf rezerv — rezerve slot koruması | /bagf copsil — ucuz çöp sil | /bagf loot — akıllı loot | /bagf fiyat 1s — eşik | /bagf ara [isim] | /bagf gold | /bagf minimap — minimap düğmesini gizle / göster | /bagf lang tr|en",
+			"/bagf — bags | /bagf bank — bank | /bagf mail — mailbox & days left | /bagf questclean — stale quest items | /bagf sort — sort | /bagf reserve — reserved slot protection | /bagf deljunk — delete cheap junk | /bagf loot — smart loot | /bagf price 1s — limit | /bagf search [name] | /bagf gold | /bagf minimap — hide / show the minimap button | /bagf lang tr|en"))
 	else
 		-- Any other text searches directly across all characters in chat!
 		Core.printSearch(clean)
@@ -874,6 +917,9 @@ on("PLAYER_LOGIN", function()
 	on("QUEST_ACCEPTED", onQuestStateChanged)
 	on("QUEST_TURNED_IN", onQuestStateChanged)
 	on("QUEST_REMOVED", onQuestStateChanged)
+	on("PLAYER_LOGOUT", function()
+		if ns.Sort and ns.Sort.restoreAutoLoot then ns.Sort.restoreAutoLoot() end
+	end)
 	on("PLAYER_REGEN_DISABLED", function()
 		if ns.Sort and ns.Sort.stop then ns.Sort.stop() end
 	end)

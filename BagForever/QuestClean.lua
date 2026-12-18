@@ -235,6 +235,14 @@ local function getQuestTitle(questID, qAdapter, snap)
 	return nil
 end
 
+-- An objective line the client has not filled in yet (": 0/8") names no item.
+local function objectiveText(text)
+	if isSecret(text) or type(text) ~= "string" or not text:find("[%a\128-\255]") then return nil end
+	return P.foldText(text)
+end
+
+-- snap.incomplete: not every quest could be read. snap.blindQuests: quests without objective lines ("deliver this
+-- letter") or without a readable text, whose items cannot be recognised. Both mean that an unknown item may still be needed.
 local function buildQuestLogSnapshot()
 	if snapshot then return snapshot end
 	local snap = {
@@ -242,36 +250,42 @@ local function buildQuestLogSnapshot()
 		specialItemIDs = {},
 		objectiveTexts = {},
 		titleTexts = {},
+		blindQuests = {},
+		quests = {},
+		incomplete = false,
 	}
 
-	local numEntries = 0
-	if C_QuestLog and C_QuestLog.GetNumQuestLogEntries then
-		local ok, n = pcall(C_QuestLog.GetNumQuestLogEntries)
+	local numEntries, numQuests, questsSeen, collapsed = nil, nil, 0, false
+	local countFn = (C_QuestLog and C_QuestLog.GetNumQuestLogEntries) or GetNumQuestLogEntries
+	if countFn then
+		local ok, n, q = pcall(countFn)
 		if ok and not isSecret(n) and type(n) == "number" then numEntries = n end
-	elseif GetNumQuestLogEntries then
-		local ok, n = pcall(GetNumQuestLogEntries)
-		if ok and not isSecret(n) and type(n) == "number" then numEntries = n end
+		if ok and not isSecret(q) and type(q) == "number" then numQuests = q end
 	end
 
-	for i = 1, numEntries do
+	for i = 1, numEntries or 0 do
 		local title, isHeader, qid
 		if C_QuestLog and C_QuestLog.GetInfo then
 			local ok, info = pcall(C_QuestLog.GetInfo, i)
 			if ok and type(info) == "table" and not isSecret(info.questID) then
 				title = (not isSecret(info.title)) and info.title or nil
 				isHeader = info.isHeader
+				if isHeader and info.isCollapsed then collapsed = true end
 				qid = tonumber(info.questID)
 			end
 		elseif GetQuestLogTitle then
-			local ok, t, _, _, hdr, _, _, _, id = pcall(GetQuestLogTitle, i)
+			local ok, t, _, _, hdr, shut, _, _, id = pcall(GetQuestLogTitle, i)
 			if ok and not isSecret(t) then
 				title = t
 				isHeader = hdr
+				if isHeader and shut then collapsed = true end
 				qid = (not isSecret(id)) and tonumber(id) or nil
 			end
 		end
 
 		if not isHeader then
+			questsSeen = questsSeen + 1
+			snap.quests[questsSeen] = { index = i, id = qid or 0 }
 			if qid and qid > 0 then
 				snap.activeQuestIDs[qid] = title or true
 			end
@@ -279,16 +293,21 @@ local function buildQuestLogSnapshot()
 				snap.titleTexts[#snap.titleTexts + 1] = P.foldText(title)
 			end
 
-			local gotObjs = false
+			local gotObjs, objLines, objRead = false, 0, 0
+			local function addObjective(text)
+				objLines = objLines + 1
+				local folded = objectiveText(text)
+				if folded then
+					objRead = objRead + 1
+					snap.objectiveTexts[#snap.objectiveTexts + 1] = folded
+				end
+			end
 			if qid and qid > 0 and C_QuestLog and C_QuestLog.GetQuestObjectives then
 				local okO, objs = pcall(C_QuestLog.GetQuestObjectives, qid)
 				if okO and type(objs) == "table" then
 					gotObjs = true
 					for j = 1, #objs do
-						local o = objs[j]
-						if type(o) == "table" and type(o.text) == "string" and not isSecret(o.text) and o.text ~= "" then
-							snap.objectiveTexts[#snap.objectiveTexts + 1] = P.foldText(o.text)
-						end
+						addObjective(type(objs[j]) == "table" and objs[j].text or nil)
 					end
 				end
 			end
@@ -297,11 +316,12 @@ local function buildQuestLogSnapshot()
 				if okN and not isSecret(nObj) and type(nObj) == "number" then
 					for j = 1, nObj do
 						local okL, desc = pcall(GetQuestLogLeaderBoard, j, i)
-						if okL and not isSecret(desc) and type(desc) == "string" and desc ~= "" then
-							snap.objectiveTexts[#snap.objectiveTexts + 1] = P.foldText(desc)
-						end
+						addObjective(okL and desc or nil)
 					end
 				end
+			end
+			if objLines == 0 or objRead < objLines then
+				snap.blindQuests[#snap.blindQuests + 1] = qid or 0
 			end
 
 			if GetQuestLogSpecialItemInfo then
@@ -314,8 +334,60 @@ local function buildQuestLogSnapshot()
 		end
 	end
 
+	-- Quests under a collapsed header are missing from the list on Classic Era.
+	if numEntries == nil then
+		snap.incomplete = true
+	elseif numQuests then
+		snap.incomplete = questsSeen < numQuests
+	else
+		snap.incomplete = collapsed
+	end
+
 	snapshot = snap
 	return snap
+end
+
+-- The texts of the quests in the log, read once an item would be called stale. A quest whose text cannot be read is blind.
+-- So are quests with one and the same text: the game may give the selected quest's text whatever quest it is asked for.
+local function readQuestTexts(snap)
+	if snap.questTexts then return snap.questTexts end
+	local texts, readFrom, blind = {}, {}, snap.blindQuests
+	for i = 1, #snap.quests do
+		local quest = snap.quests[i]
+		local ok, story, summary
+		if GetQuestLogQuestText then ok, story, summary = pcall(GetQuestLogQuestText, quest.index) end
+		story, summary = ok and objectiveText(story), ok and objectiveText(summary)
+		if story and summary then
+			local text = story .. "\n" .. summary
+			if readFrom[text] then
+				blind[#blind + 1] = readFrom[text]
+				blind[#blind + 1] = quest.id
+			else
+				readFrom[text] = quest.id
+				texts[#texts + 1] = text
+			end
+		else
+			blind[#blind + 1] = quest.id
+		end
+	end
+	snap.questTexts = texts
+	return texts
+end
+
+-- Could a quest in the log need an item that none of the checks recognised? In doubt the item is never called stale.
+-- Quests Questie knows are no doubt for an item Questie knows too (qAdapter given): it lists the item's quests.
+local function mayBeNeeded(itemName, snap, qAdapter)
+	-- An item without a name yet cannot be looked up.
+	if snap.incomplete or type(itemName) ~= "string" or itemName == "" then return true end
+	local folded, texts = P.foldText(itemName), readQuestTexts(snap)
+	for i = 1, #texts do
+		if texts[i]:find(folded, 1, true) then return true end
+	end
+	for i = 1, #snap.blindQuests do
+		local qid = snap.blindQuests[i]
+		if not (qAdapter and qid > 0 and qAdapter.questGet(qid, "name")) then return true end
+	end
+	return false
 end
 
 -- Simple singular/plural stem matching so "Zhevra Hoof" matches "Zhevra Hooves: 2/4" and "Goretusk Snout" matches "Goretusk Snouts: 3/8".
@@ -351,6 +423,12 @@ local function matchesActiveObjective(itemName, snap)
 		end
 	end
 	return false
+end
+
+-- "active" when a quest in the log asks for the item, "unsure" when one may, else nil.
+local function wantedBy(itemID, itemName, snap, qAdapter)
+	if snap.specialItemIDs[itemID] or matchesActiveObjective(itemName, snap) then return "active" end
+	return mayBeNeeded(itemName, snap, qAdapter) and "unsure" or nil
 end
 
 local function isTooltipStarter(bag, slot, itemID)
@@ -419,10 +497,10 @@ local function makeResult(status, stale, certain, qid, qName, rTr, rEn)
 	}
 end
 
--- Core 3-layer analyzer for a single live container slot.
--- Returns nil for non-quest items, or a status record for quest items.
-function QuestClean.analyzeSlot(bag, slot, info, isLive)
-	if not isLive or not info or not info.itemID then return nil end
+-- Core 3-layer analyzer for a single live container slot. isQuestItem, nativeQuestID and nativeActive are the game's own
+-- answer for the slot (Store.getSlotQuestInfo). Returns nil for non-quest items, or a status record for quest items.
+function QuestClean.analyzeSlot(bag, slot, info, isQuestItem, nativeQuestID, nativeActive)
+	if not info or not info.itemID then return nil end
 
 	local itemID = tonumber(info.itemID)
 	if not itemID or itemID <= 0 then return nil end
@@ -430,26 +508,6 @@ function QuestClean.analyzeSlot(bag, slot, info, isLive)
 	local cacheKey = tostring(bag) .. ":" .. tostring(slot) .. ":" .. tostring(itemID)
 	if slotCache[cacheKey] ~= nil then
 		return slotCache[cacheKey] or nil
-	end
-
-	-- Query native Blizzard container quest info first.
-	local isQuestItem, nativeQuestID, nativeActive = false, nil, false
-	local qFn = (C_Container and C_Container.GetContainerItemQuestInfo) or GetContainerItemQuestInfo
-	if qFn then
-		local ok, a, b, c = pcall(qFn, bag, slot)
-		if ok and not isSecret(a) then
-			if type(a) == "table" then
-				isQuestItem = a.isQuestItem and true or false
-				local q = (not isSecret(a.questID)) and tonumber(a.questID) or nil
-				if q and q > 0 then nativeQuestID = q end
-				nativeActive = (not isSecret(a.isActive)) and (a.isActive == true) or false
-			else
-				isQuestItem = a and true or false
-				local q = (not isSecret(b)) and tonumber(b) or nil
-				if q and q > 0 then nativeQuestID = q end
-				nativeActive = (not isSecret(c)) and (c == true) or false
-			end
-		end
 	end
 
 	local isQuestClass = (info.classID == 12) or (info.type == "Quest")
@@ -465,6 +523,7 @@ function QuestClean.analyzeSlot(bag, slot, info, isLive)
 		return res
 	end
 
+	local itemName = not info.unnamed and info.name or nil
 	local snap = buildQuestLogSnapshot()
 	local qAdapter = getQuestieAdapter()
 
@@ -489,8 +548,9 @@ function QuestClean.analyzeSlot(bag, slot, info, isLive)
 			return res
 		end
 		if isQuestCompleted(nativeQuestID) then
-			local res = makeResult("completed", true, true, nativeQuestID, qn,
-				"Görev tamamlandı", "Quest completed")
+			local wanted = wantedBy(itemID, itemName, snap)
+			local res = wanted and makeResult(wanted, false, wanted == "active", nativeQuestID, qn, nil, nil)
+				or makeResult("completed", true, true, nativeQuestID, qn, "Görev tamamlandı", "Quest completed")
 			slotCache[cacheKey] = res
 			return res
 		end
@@ -516,8 +576,9 @@ function QuestClean.analyzeSlot(bag, slot, info, isLive)
 				return res
 			end
 			if isQuestCompleted(startQ) then
-				local res = makeResult("completed", true, true, startQ, qn,
-					"Görev tamamlandı", "Quest completed")
+				local wanted = wantedBy(itemID, itemName, snap, qAdapter)
+				local res = wanted and makeResult(wanted, false, wanted == "active", startQ, qn, nil, nil)
+					or makeResult("completed", true, true, startQ, qn, "Görev tamamlandı", "Quest completed")
 				slotCache[cacheKey] = res
 				return res
 			end
@@ -570,15 +631,16 @@ function QuestClean.analyzeSlot(bag, slot, info, isLive)
 					slotCache[cacheKey] = res
 					return res
 				end
-				if allCompleted then
-					local res = makeResult("completed", true, true, firstQID, qn,
-						"Görev tamamlandı", "Quest completed")
+				-- A custom Forever quest that Questie does not know may also require this item.
+				local wanted = wantedBy(itemID, itemName, snap, qAdapter)
+				if wanted then
+					local res = makeResult(wanted, false, wanted == "active", firstQID, qn, nil, nil)
 					slotCache[cacheKey] = res
 					return res
 				end
-				-- Double-check active objectives in case a custom Forever quest also requires this item.
-				if snap.specialItemIDs[itemID] or matchesActiveObjective(info.name, snap) then
-					local res = makeResult("active", false, true, firstQID, qn, nil, nil)
+				if allCompleted then
+					local res = makeResult("completed", true, true, firstQID, qn,
+						"Görev tamamlandı", "Quest completed")
 					slotCache[cacheKey] = res
 					return res
 				end
@@ -602,8 +664,9 @@ function QuestClean.analyzeSlot(bag, slot, info, isLive)
 		slotCache[cacheKey] = res
 		return res
 	end
-	if snap.specialItemIDs[itemID] or matchesActiveObjective(info.name, snap) then
-		local res = makeResult("active", false, false, nil, nil, nil, nil)
+	local wanted = wantedBy(itemID, itemName, snap)
+	if wanted then
+		local res = makeResult(wanted, false, false, nil, nil, nil, nil)
 		slotCache[cacheKey] = res
 		return res
 	end
@@ -615,7 +678,8 @@ function QuestClean.analyzeSlot(bag, slot, info, isLive)
 end
 
 -- List all stale quest items currently in the player's bags (never includes bank, keyring, active quests, or unread starters).
-function QuestClean.listStaleItems()
+-- known[bag][slot]: slots the caller has just read (false = empty); the others are read here.
+function QuestClean.listStaleItems(known)
 	local list = {}
 	local bags = ns.getInventoryBags(false)
 	local realm, charKey = Store.current()
@@ -623,7 +687,8 @@ function QuestClean.listStaleItems()
 		local bag = bags[i]
 		local size = Store.getBagNumSlots(bag)
 		for slot = 1, size do
-			local info = Store.getSlotInfo(realm, charKey, false, bag, slot)
+			local info = known and known[bag] and known[bag][slot]
+			if info == nil then info = Store.getSlotInfo(realm, charKey, false, bag, slot) end
 			local reserved = ns.Reserve and ns.Reserve.protects and ns.Reserve.protects(bag, slot)
 			if info and info.itemID and not info.isLocked and info.questStale and not reserved then
 				list[#list + 1] = {
