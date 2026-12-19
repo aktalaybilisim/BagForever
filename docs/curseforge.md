@@ -79,6 +79,18 @@ mail that is gone because you forgot its last day.
 - **You pick what it stops:** selling, disenchanting, the bank, or all three.
 - **The rest of the addon minds it too.** Selling junk, deleting junk and the quest item list pass a reserved slot by.
 
+## BoE or soulbound? One look tells you
+
+![BoE or soulbound? One look tells you](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/13_boe.jpg)
+
+- **Not bound yet:** green and better gear you can still sell to other players says **BoE** in its corner. What binds when
+  you use it says **BoU**.
+- **Already yours:** once it is bound to you, the tag is gone. No more pointing at every item before you go to the auction
+  house.
+- **Show only those:** type `boe` in the search box, or `bound` for what is bound to you.
+- **From afar,** in your bank away from the banker and in your other characters' bags, the tag goes by the kind of item, so
+  a piece that was worn before can still say BoE.
+
 ## One word, and you see only that
 
 ![One word, and you see only that](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/08_filters.jpg)
@@ -94,8 +106,10 @@ The search box on your bags and your bank knows item names, and also words: `boe
 - **A red cross** means the quest is done. **An orange cross** means the quest is not in your log: have a look first.
 - **One window for all of them.** A **Quest** button shows up on the bag window when there are any. Each one has **Keep**
   and **Del**, and every delete asks you first.
-- **Left alone:** quest rewards, keys, tools you can still use, and items that start a quest you have not read yet.
-- **Do you have Questie?** Then it knows more quests. It works without it too.
+- **Left alone:** quest rewards, dungeon keys, tools you can still use, items that start a quest you have not read yet, and
+  everything in a reserved slot.
+- **Do you have Questie?** Then it knows which quest each item belongs to and finds much more. It works without it too, and
+  tells you when it is not certain.
 
 ## Every kind of bag in its own color
 
@@ -245,6 +259,15 @@ unuttuğunuz için kaybolan posta yok.
 - **Neyi engelleyeceğini siz seçin:** satış, disenchant, banka ya da üçü birden.
 - **Eklentinin kalanı da uyar.** Çöp satma, çöp silme ve eski görev eşyaları listesi rezerve slotu atlar.
 
+### BoE mi, soulbound mu? Bir bakışta belli
+
+- **Henüz bağlanmamış:** başka oyunculara hâlâ satabileceğiniz yeşil ve üstü ekipmanın köşesinde **BoE** yazar. Kullanınca
+  bağlananlarda **BoU** yazar.
+- **Artık sizin:** eşya size bağlanınca etiket kalkar. Açık artırmaya gitmeden önce her eşyanın üstüne gelmek yok.
+- **Yalnız onları görün:** arama kutusuna `boe` yazın; size bağlı olanlar için `bagli`.
+- **Uzaktan bakınca,** yani bankacıdan uzaktayken bankanızda ve diğer karakterlerinizin çantalarında, etiket eşyanın türüne
+  göre çıkar; daha önce giyilmiş bir parçada da BoE yazabilir.
+
 ### Bir kelime yazın, yalnız onu görün
 
 Çantanızın ve bankanızın arama kutusu eşya adlarının yanında kelimeleri de bilir: `boe`, `bagli`, `yeni`, `gorev`, `cop`,
@@ -256,9 +279,10 @@ unuttuğunuz için kaybolan posta yok.
 - **Kırmızı çarpı** görevin bittiğini, **turuncu çarpı** görevin günlüğünüzde olmadığını söyler: önce bir bakın.
 - **Hepsi tek pencerede.** Varsa çanta penceresinde **Görev** düğmesi çıkar. Her birinin **Sakla** ve **Sil** düğmesi
   vardır; her silmede önce size sorulur.
-- **Dokunmadıkları:** görev ödülleri, anahtarlar, hâlâ kullanabileceğiniz araçlar ve okumadığınız bir görevi başlatan
-  eşyalar.
-- **Questie kullanıyor musunuz?** O zaman daha çok görevi tanır. Onsuz da çalışır.
+- **Dokunmadıkları:** görev ödülleri, zindan anahtarları, hâlâ kullanabileceğiniz araçlar, okumadığınız bir görevi başlatan
+  eşyalar ve rezerve slottaki her şey.
+- **Questie kullanıyor musunuz?** O zaman her eşyanın hangi göreve ait olduğunu bilir ve çok daha fazlasını bulur. Onsuz da
+  çalışır; emin olmadığında söyler.
 
 ### Her çanta türü kendi renginde
 

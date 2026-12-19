@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.2
+
+- **Leftover quest items are found again when you use Questie:** since 0.5.1 one delivery quest in your log (a quest without an objective line) was enough to keep every leftover out of the quest item cleanup. Questie knows those quests, but it names an item's quests almost only on the quests' side, where Bag Forever did not look. Now it reads what each quest asks for, uses and hands out, once per session, a few milliseconds in each frame and not in combat. So an item is matched to its quest by ID: it is listed when that quest is finished or not in your log, with the quest's name, and kept when a quest in your log, or the next one of its chain, needs it.
+  - Keys and usable items that belong to one quest are listed too once that quest is finished or dropped. Rare items whose quest is still to be done are left alone.
+- The cleanup window no longer says "Bags clean" while it is not certain about an item: it says how many there are and why. Without Questie, a delivery quest in your log still makes it uncertain about items it cannot match.
+- **Reserved slots and quest items:** an item in a reserved slot gets no red or orange cross, no tooltip warning and is not found by `oldquest`, besides staying out of the cleanup list.
+
 ## 0.5.1
 
 - **The minimap button can be hidden:** Shift + left click on it hides it, and a chat line says how to bring it back. The new box "Show the minimap button" in the settings and `/bagf minimap` (`on` / `off`) hide and show it too.

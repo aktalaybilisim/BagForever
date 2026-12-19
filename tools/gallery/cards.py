@@ -20,13 +20,17 @@ scene("121326_112359", (700, 30, 1500, 480), "bg_mesa")
 
 
 # ---- crops -------------------------------------------------------------------------------------------------------
-def uncount(im):
+def uncount(im, tag=False):
     """Takes the stack count out of a slot's lower right corner: its white and the black around it are filled from the
-    pixels beside them. The card writes its own count on the same place."""
+    pixels beside them. The card writes its own count on the same place. tag: the green BoE in the lower left instead."""
     w, h = im.size
     px = im.load()
-    x0, y0, x1, y1 = int(w * .28), int(h * .52), w - 3, h - 2
-    ink = {(x, y) for x in range(x0, x1) for y in range(y0, y1) if min(px[x, y]) > 100}
+    if tag:
+        x0, y0, x1, y1 = 3, int(h * .66), int(w * .56), h - 2
+        ink = {(x, y) for x in range(x0, x1) for y in range(y0, y1) if px[x, y][1] > 90 and px[x, y][1] > px[x, y][0] + 25}
+    else:
+        x0, y0, x1, y1 = int(w * .28), int(h * .52), w - 3, h - 2
+        ink = {(x, y) for x in range(x0, x1) for y in range(y0, y1) if min(px[x, y]) > 100}
     hole = {(x + i, y + j) for x, y in ink for i in (-2, -1, 0, 1, 2) for j in (-2, -1, 0, 1, 2)}
     hole = {(x, y) for x, y in hole if x0 - 2 <= x < w - 2 and y0 - 2 <= y < h - 2}
     val = {p: (40.0, 40.0, 40.0) for p in hole}
@@ -39,8 +43,8 @@ def uncount(im):
     return im
 
 
-def slot(name, stamp, x, y, z=39, count=False):
-    """One slot of a window -> src/slot_<name>.png, 176 px. count=True: it has a stack count to take out."""
+def slot(name, stamp, x, y, z=39, count=False, tag=False):
+    """One slot of a window -> src/slot_<name>.png, 176 px. count, tag: it has a stack count or a BoE to take out."""
     to = os.path.join(SRC, "slot_%s.png" % name)
     path = SHOTS % stamp
     if not os.path.exists(path):
@@ -49,8 +53,8 @@ def slot(name, stamp, x, y, z=39, count=False):
         sys.exit("no screenshot for %s: %s" % (name, stamp))
     x, y = round(x), round(y)
     im = Image.open(path).convert("RGB").crop((x, y, x + z, y + z))
-    if count:
-        im = uncount(im)
+    if count or tag:
+        im = uncount(im, tag)
     os.makedirs(SRC, exist_ok=True)
     im.resize((176, 176), Image.LANCZOS).save(to)
 
@@ -69,6 +73,10 @@ for name, (grid, c, r, count) in {
     "gray3": ("gray", 10, 0, 0),
 }.items():
     slot(name, GRID[grid][0], GRID[grid][1] + c * 47.2, GRID[grid][2] + r * 47.4, count=bool(count))
+
+# The same row of a bag: a sword and a shield that are soulbound, a chest piece that is not.
+for i, name in enumerate(("sword", "chest", "shield")):
+    slot(name, "121926_175949", 1194 + i * 47, 428, 40, tag=name == "chest")
 
 # Rows of the search window: the icons have no count on them, and their names are beside them.
 for names, stamp, x, y in (
@@ -262,6 +270,21 @@ C["07_reserved"] = card("bg_dusk", LEFT, left("No more selling the wrong item",
     + "".join('<div class=row style="gap:22px;width:380px"><img src=%s.png style="width:120px;border-radius:8px;box-shadow:0 8px 22px #000b">'
               '<div><div class=h2>%s</div><div class=lab>%s</div></div></div>' % x for x in (("reserve", "Locked", "they are safe"), ("reserve_off", "Open", "click as you like")))
     + '</div><div class="abs lab dim" style="left:1010px;top:884px;width:804px">One click on the padlock button of the bag window</div>' + NOTE)
+
+# Comes after 07 on the page. It has the next free number because the live page links to the others by their names.
+BOE = "<em>BoE</em>"
+BIND = [("chest", BOE, "#5cff8a", "Not bound yet", "Sell it, mail it or trade it"), ("sword", "", "#ffd24a", "Soulbound", "No tag: it stays with you")]
+C["13_boe"] = card("bg_coast", LEFT, left("BoE or soulbound? One look tells you",
+    "Green and better gear you can still sell to other players says <span style='color:#5cff8a'>BoE</span> in its corner.",
+    "Once it is bound to you, the tag is gone. No more pointing at every item before you go to the auction house.")
+    + '<div class="abs row" style="left:1010px;top:118px;width:804px;justify-content:space-between;align-items:stretch">'
+    + "".join('<div class=plate style="width:392px;padding:32px 16px 30px;text-align:center">%s<div class=h2 style="margin-top:26px;color:%s">%s</div><div class=lab style="margin-top:8px">%s</div></div>'
+              % (sl(n, 232, m), c, t, s) for n, m, c, t, s in BIND)
+    + '</div><div class="abs plate" style="left:1010px;top:566px;width:804px;padding:24px">'
+    + '<div class=find>boe<span style="display:inline-block;width:3px;height:40px;background:#fff;margin-left:6px"></span></div>'
+    + '<div class=row style="margin-top:22px;justify-content:space-between">'
+    + "".join(sl(n, 116, m, c) for n, m, c in [("chest", BOE, ""), ("sword", "", "dimmed"), ("shield", "", "dimmed"), ("knife", BOE, ""), ("boots", "", "dimmed"), ("silk", "<u>20</u>", "dimmed")])
+    + '</div></div><div class="abs lab" style="left:1010px;top:860px;width:804px;text-align:center">Type <span class=q>boe</span> in the search box and only those stay lit</div>' + NOTE)
 
 TAGS = [("boe", "knife", "<em>BoE</em>", "gear not bound to you yet"), ("quest", "quest2", "", "quest items"), ("junk", "gray1", "", "gray items"),
         ("equip", "boots", "", "weapons and armor"), ("reagent", "souldust", "<u>20</u>", "materials"), ("blue", "cloak", "", "rare items"),

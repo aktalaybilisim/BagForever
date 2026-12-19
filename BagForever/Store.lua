@@ -1426,7 +1426,7 @@ function Store.getSlotInfo(realm, charKey, isBank, bag, slot)
 				info.isQuest = true
 				if qa.status == "starter" then
 					info.isStarter = true
-				elseif qa.stale then
+				elseif qa.stale or qa.status == "reserved" then
 					info.isStarter = false
 				end
 				info.questStatus = qa.status

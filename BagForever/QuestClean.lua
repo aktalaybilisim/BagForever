@@ -14,6 +14,8 @@ local snapshot = nil
 local slotCache = {}
 local tooltipStarterCache = {}
 local questieAdapter = nil -- nil = unchecked, false = unavailable, table = adapter
+local itemQuests = nil -- [itemID] = { questID, ... }: the quests Questie knows for each item, once they are read
+local questReader = nil -- the pass that reads them, while it runs
 
 local QUEST_FLAGS_DAILY = 0x1000
 local QUEST_FLAGS_WEEKLY = 0x8000
@@ -29,6 +31,7 @@ local PERMANENT_QUEST_ITEMS = {
 	[9240]  = true, -- Mallet of Zul'Farrak
 	[10699] = true, -- Yeh'kinya's Bramble
 	[11000] = true, -- Shadowforge Key (BRD)
+	[11078] = true, -- Relic Coffer Key (BRD)
 	[11140] = true, -- Prison Cell Key (BRD)
 	[11197] = true, -- Dark Keeper Key (BRD)
 	[11511] = true, -- Cenarion Beacon (Felwood)
@@ -134,6 +137,10 @@ local function getQuestieAdapter()
 						local okQ, v = pcall(lib.Quest.Get, qid, key)
 						return okQ and v or nil
 					end,
+					questIDs = function()
+						local okA, v = pcall(lib.Quest.GetAllIds)
+						return okA and type(v) == "table" and v or nil
+					end,
 				}
 				return questieAdapter
 			end
@@ -153,6 +160,12 @@ local function getQuestieAdapter()
 					local okQ, v = pcall(qdb.QueryQuestSingle, qid, key)
 					return okQ and v or nil
 				end,
+				questIDs = function()
+					if type(qdb.QuestPointers) ~= "table" then return nil end
+					local ids = {}
+					for qid in pairs(qdb.QuestPointers) do ids[#ids + 1] = qid end
+					return ids
+				end,
 			}
 			return questieAdapter
 		end
@@ -164,9 +177,104 @@ end
 
 -- Allow tests to reset cached adapter when mocking QuestieDB.
 function QuestClean.resetAdapters()
-	questieAdapter = nil
+	questieAdapter, itemQuests, questReader = nil, nil, nil
 	wipe(tooltipStarterCache)
 	QuestClean.invalidate()
+end
+
+-- Questie names the quests of an item almost only on the quests' side (what a quest asks for, uses or hands out), so the
+-- items of all its quests are collected once: the first time a quest item needs it, a few milliseconds in each frame.
+local READ_MS, READ_BATCH = 4, 20
+
+local function collectQuestItems(qid, qAdapter, found)
+	local function add(itemID)
+		itemID = tonumber(itemID)
+		if not itemID or itemID <= 0 then return end
+		local quests = found[itemID]
+		if not quests then
+			found[itemID] = { qid }
+		elseif quests[#quests] ~= qid then
+			quests[#quests + 1] = qid
+		end
+	end
+	-- objectives: { creatures, objects, items, reputation, kill credits, spells }; a spell row names the item to cast it with.
+	local objectives = qAdapter.questGet(qid, "objectives")
+	if type(objectives) == "table" then
+		for group, field in pairs({ [3] = 1, [6] = 3 }) do
+			if type(objectives[group]) == "table" then
+				for _, row in pairs(objectives[group]) do
+					if type(row) == "table" then add(row[field]) end
+				end
+			end
+		end
+	end
+	local uses = qAdapter.questGet(qid, "requiredSourceItems")
+	if type(uses) == "table" then
+		for _, itemID in pairs(uses) do add(itemID) end
+	end
+	add(qAdapter.questGet(qid, "sourceItemId"))
+end
+
+local function readQuestItems(run)
+	if questReader ~= run then return end
+	local function later(delay) C_Timer.After(delay, function() readQuestItems(run) end) end
+	if inCombat() then return later(1) end
+	local clock = debugprofilestop
+	local started = clock and clock()
+	repeat
+		for _ = 1, READ_BATCH do
+			run.at = run.at + 1
+			local qid = run.ids[run.at]
+			if not qid then
+				itemQuests, questReader = run.found, nil
+				QuestClean.invalidate()
+				if ns.UI and ns.UI.refreshBags then ns.UI.refreshBags(false) end
+				if ns.UI and ns.UI.refreshQuestClean then ns.UI.refreshQuestClean() end
+				QuestClean.logState()
+				return
+			end
+			collectQuestItems(qid, run.adapter, run.found)
+		end
+	until not started or clock() - started >= READ_MS
+	later(0)
+end
+
+-- "ready", "reading", or nil when this Questie cannot list its quests.
+local function questItemsState(qAdapter)
+	if itemQuests then return "ready" end
+	if questReader then return "reading" end
+	local ids = C_Timer and C_Timer.After and qAdapter.questIDs()
+	if not ids or #ids == 0 then return nil end
+	local run = { ids = ids, at = 0, found = {}, adapter = qAdapter }
+	questReader = run
+	C_Timer.After(0, function() readQuestItems(run) end)
+	return "reading"
+end
+
+function QuestClean.isReading()
+	return questReader ~= nil
+end
+
+-- What Questie knows about an item. quests: the quests that ask for it, use it or hand it out. sure: that list is complete,
+-- so a quest Questie knows does not need the item when it is not in it. reading: the quests are still being read.
+local function questieItem(itemID, qAdapter)
+	local state = questItemsState(qAdapter)
+	local item = { quests = {}, startQuest = tonumber(qAdapter.itemGet(itemID, "startQuest")), reading = state == "reading" }
+	local seen = {}
+	local function add(list)
+		for i = 1, type(list) == "table" and #list or 0 do
+			local qid = tonumber(list[i])
+			if qid and qid > 0 and not seen[qid] then
+				seen[qid] = true
+				item.quests[#item.quests + 1] = qid
+			end
+		end
+	end
+	add(qAdapter.itemGet(itemID, "relatedQuests"))
+	add(itemQuests and itemQuests[itemID])
+	item.sure = #item.quests > 0 or (item.startQuest or 0) > 0
+		or (state == "ready" and qAdapter.itemGet(itemID, "name") ~= nil)
+	return item
 end
 
 local function isQuestCompleted(questID)
@@ -375,7 +483,7 @@ local function readQuestTexts(snap)
 end
 
 -- Could a quest in the log need an item that none of the checks recognised? In doubt the item is never called stale.
--- Quests Questie knows are no doubt for an item Questie knows too (qAdapter given): it lists the item's quests.
+-- Quests Questie knows are no doubt for an item whose quests Questie knows too (qAdapter given).
 local function mayBeNeeded(itemName, snap, qAdapter)
 	-- An item without a name yet cannot be looked up.
 	if snap.incomplete or type(itemName) ~= "string" or itemName == "" then return true end
@@ -425,10 +533,31 @@ local function matchesActiveObjective(itemName, snap)
 	return false
 end
 
--- "active" when a quest in the log asks for the item, "unsure" when one may, else nil.
-local function wantedBy(itemID, itemName, snap, qAdapter)
+-- Does a quest in the log lead to this one? Its items may already be in the bags for the next step.
+local function isNextQuest(questID, snap, qAdapter)
+	if isQuestCompleted(questID) then return false end
+	for _, key in ipairs({ "preQuestSingle", "preQuestGroup" }) do
+		local before = qAdapter.questGet(questID, key)
+		for i = 1, type(before) == "table" and #before or 0 do
+			if isQuestInLog(before[i], snap) then return true end
+		end
+	end
+	return false
+end
+
+-- "active" when a quest in the log asks for the item, "unsure" when one may, else nil. qItem: what Questie knows about it.
+local function wantedBy(itemID, itemName, snap, qAdapter, qItem)
 	if snap.specialItemIDs[itemID] or matchesActiveObjective(itemName, snap) then return "active" end
-	return mayBeNeeded(itemName, snap, qAdapter) and "unsure" or nil
+	if qItem then
+		for i = 1, #qItem.quests do
+			if isQuestInLog(qItem.quests[i], snap) then return "active" end
+		end
+		if qItem.reading then return "unsure" end
+		for i = 1, #qItem.quests do
+			if isNextQuest(qItem.quests[i], snap, qAdapter) then return "unsure" end
+		end
+	end
+	return mayBeNeeded(itemName, snap, qItem and qItem.sure and qAdapter) and "unsure" or nil
 end
 
 local function isTooltipStarter(bag, slot, itemID)
@@ -497,9 +626,8 @@ local function makeResult(status, stale, certain, qid, qName, rTr, rEn)
 	}
 end
 
--- Core 3-layer analyzer for a single live container slot. isQuestItem, nativeQuestID and nativeActive are the game's own
--- answer for the slot (Store.getSlotQuestInfo). Returns nil for non-quest items, or a status record for quest items.
-function QuestClean.analyzeSlot(bag, slot, info, isQuestItem, nativeQuestID, nativeActive)
+-- Core 3-layer analyzer for a single live container slot, see QuestClean.analyzeSlot.
+local function analyze(bag, slot, info, isQuestItem, nativeQuestID, nativeActive)
 	if not info or not info.itemID then return nil end
 
 	local itemID = tonumber(info.itemID)
@@ -534,6 +662,8 @@ function QuestClean.analyzeSlot(bag, slot, info, isQuestItem, nativeQuestID, nat
 		return res
 	end
 
+	local qItem = qAdapter and questieItem(itemID, qAdapter) or nil
+
 	-- Layer 1: Native questID from GetContainerItemQuestInfo.
 	if nativeQuestID then
 		local qn = getQuestTitle(nativeQuestID, qAdapter, snap)
@@ -548,7 +678,7 @@ function QuestClean.analyzeSlot(bag, slot, info, isQuestItem, nativeQuestID, nat
 			return res
 		end
 		if isQuestCompleted(nativeQuestID) then
-			local wanted = wantedBy(itemID, itemName, snap)
+			local wanted = wantedBy(itemID, itemName, snap, qAdapter, qItem)
 			local res = wanted and makeResult(wanted, false, wanted == "active", nativeQuestID, qn, nil, nil)
 				or makeResult("completed", true, true, nativeQuestID, qn, "Görev tamamlandı", "Quest completed")
 			slotCache[cacheKey] = res
@@ -560,9 +690,9 @@ function QuestClean.analyzeSlot(bag, slot, info, isQuestItem, nativeQuestID, nat
 		return res
 	end
 
-	-- Layer 2: Optional QuestieDB / Questie lookup (startQuest + relatedQuests).
-	if qAdapter then
-		local startQ = tonumber(qAdapter.itemGet(itemID, "startQuest"))
+	-- Layer 2: Optional QuestieDB / Questie lookup (the quest it starts + the quests that need it).
+	if qItem then
+		local startQ = qItem.startQuest
 		if startQ and startQ > 0 then
 			local qn = getQuestTitle(startQ, qAdapter, snap)
 			if isQuestInLog(startQ, snap) then
@@ -576,7 +706,7 @@ function QuestClean.analyzeSlot(bag, slot, info, isQuestItem, nativeQuestID, nat
 				return res
 			end
 			if isQuestCompleted(startQ) then
-				local wanted = wantedBy(itemID, itemName, snap, qAdapter)
+				local wanted = wantedBy(itemID, itemName, snap, qAdapter, qItem)
 				local res = wanted and makeResult(wanted, false, wanted == "active", startQ, qn, nil, nil)
 					or makeResult("completed", true, true, startQ, qn, "Görev tamamlandı", "Quest completed")
 				slotCache[cacheKey] = res
@@ -587,68 +717,65 @@ function QuestClean.analyzeSlot(bag, slot, info, isQuestItem, nativeQuestID, nat
 			return res
 		end
 
-		local related = qAdapter.itemGet(itemID, "relatedQuests")
+		local related = qItem.quests
 		local rewards = qAdapter.itemGet(itemID, "questRewards")
 		local isReward = type(rewards) == "table" and #rewards > 0
-		-- Quest reward items with no turn-in relatedQuests (e.g. Goblin Transponder, Cenarion Beacon,
+		-- Quest reward items that no quest needs (e.g. Goblin Transponder, Cenarion Beacon,
 		-- Scepter of Celebras, custom Forever utility rewards) are permanent rewards and must NEVER be flagged stale.
-		if isReward and (type(related) ~= "table" or #related == 0) then
+		if isReward and #related == 0 then
 			local res = makeResult("permanent", false, true, tonumber(rewards[1]), nil, nil, nil)
 			slotCache[cacheKey] = res
 			return res
 		end
-		if type(related) == "table" and #related > 0 then
+		if #related > 0 then
 			local anyRepeatable = false
-			local allCompleted = true
-			local firstQID = nil
+			local openQID = nil -- the first one not completed: that is the quest to name
 			for i = 1, #related do
-				local rq = tonumber(related[i])
-				if rq and rq > 0 then
-					if not firstQID then firstQID = rq end
-					if isQuestInLog(rq, snap) then
-						local res = makeResult("active", false, true, rq, getQuestTitle(rq, qAdapter, snap), nil, nil)
-						slotCache[cacheKey] = res
-						return res
-					end
-					if isQuestRepeatable(rq, qAdapter) then
-						anyRepeatable = true
-					end
-					if not isQuestCompleted(rq) then
-						allCompleted = false
-					end
+				local rq = related[i]
+				if isQuestInLog(rq, snap) then
+					local res = makeResult("active", false, true, rq, getQuestTitle(rq, qAdapter, snap), nil, nil)
+					slotCache[cacheKey] = res
+					return res
+				end
+				if isQuestRepeatable(rq, qAdapter) then
+					anyRepeatable = true
+				end
+				if not openQID and not isQuestCompleted(rq) then
+					openQID = rq
 				end
 			end
-			if firstQID then
-				local qn = getQuestTitle(firstQID, qAdapter, snap)
-				if anyRepeatable then
-					local res = makeResult("repeatable", false, true, firstQID, qn, nil, nil)
-					slotCache[cacheKey] = res
-					return res
-				end
-				-- A quest-rewarded utility/usable tool (or item rewarded by a completed quest for an upcoming chain step) is kept safe.
-				if isReward and (not allCompleted or hasUseSpell(itemID, info.link)) then
-					local res = makeResult("permanent", false, true, firstQID, qn, nil, nil)
-					slotCache[cacheKey] = res
-					return res
-				end
-				-- A custom Forever quest that Questie does not know may also require this item.
-				local wanted = wantedBy(itemID, itemName, snap, qAdapter)
-				if wanted then
-					local res = makeResult(wanted, false, wanted == "active", firstQID, qn, nil, nil)
-					slotCache[cacheKey] = res
-					return res
-				end
-				if allCompleted then
-					local res = makeResult("completed", true, true, firstQID, qn,
-						"Görev tamamlandı", "Quest completed")
-					slotCache[cacheKey] = res
-					return res
-				end
-				local res = makeResult("abandoned", true, true, firstQID, qn,
-					"Aktif görev günlüğünde yok", "Not in active quest log")
+			local allCompleted, firstQID = openQID == nil, openQID or related[1]
+			local qn = getQuestTitle(firstQID, qAdapter, snap)
+			if anyRepeatable then
+				local res = makeResult("repeatable", false, true, firstQID, qn, nil, nil)
 				slotCache[cacheKey] = res
 				return res
 			end
+			-- A quest-rewarded utility/usable tool (or item rewarded by a completed quest for an upcoming chain step) is kept safe,
+			-- and so is a Rare item whose quest is still to be done, such as a raid token.
+			local rare = (tonumber(info.quality) or 1) >= 3
+			if (isReward and (not allCompleted or hasUseSpell(itemID, info.link))) or (rare and not allCompleted) then
+				local res = makeResult("permanent", false, true, firstQID, qn, nil, nil)
+				slotCache[cacheKey] = res
+				return res
+			end
+			-- A custom Forever quest that Questie does not know may also require this item.
+			local wanted = wantedBy(itemID, itemName, snap, qAdapter, qItem)
+			if wanted then
+				local res = makeResult(wanted, false, wanted == "active", firstQID, qn, nil, nil)
+				slotCache[cacheKey] = res
+				return res
+			end
+			if allCompleted then
+				local res = makeResult("completed", true, true, firstQID, qn,
+					"Görev tamamlandı", "Quest completed")
+				slotCache[cacheKey] = res
+				return res
+			end
+			local res = makeResult("abandoned", true, true, firstQID, qn,
+				"Aktif görev günlüğünde yok", "Not in active quest log")
+			slotCache[cacheKey] = res
+			return res
 		end
 	end
 
@@ -664,7 +791,7 @@ function QuestClean.analyzeSlot(bag, slot, info, isQuestItem, nativeQuestID, nat
 		slotCache[cacheKey] = res
 		return res
 	end
-	local wanted = wantedBy(itemID, itemName, snap)
+	local wanted = wantedBy(itemID, itemName, snap, qAdapter, qItem)
 	if wanted then
 		local res = makeResult(wanted, false, false, nil, nil, nil, nil)
 		slotCache[cacheKey] = res
@@ -677,10 +804,21 @@ function QuestClean.analyzeSlot(bag, slot, info, isQuestItem, nativeQuestID, nat
 	return res
 end
 
+-- isQuestItem, nativeQuestID and nativeActive are the game's own answer for the slot (Store.getSlotQuestInfo). Returns nil
+-- for non-quest items, or a status record for quest items. What the player keeps in a reserved slot is never stale.
+function QuestClean.analyzeSlot(bag, slot, ...)
+	local res = analyze(bag, slot, ...)
+	if res and res.stale and ns.Reserve and ns.Reserve.protects and ns.Reserve.protects(bag, slot) then
+		return makeResult("reserved", false, true, res.questID, res.questName, nil, nil)
+	end
+	return res
+end
+
 -- List all stale quest items currently in the player's bags (never includes bank, keyring, active quests, or unread starters).
 -- known[bag][slot]: slots the caller has just read (false = empty); the others are read here.
+-- The second value counts the quest items left out because a quest in the log may need them.
 function QuestClean.listStaleItems(known)
-	local list = {}
+	local list, unsure = {}, 0
 	local bags = ns.getInventoryBags(false)
 	local realm, charKey = Store.current()
 	for i = 1, #bags do
@@ -689,8 +827,8 @@ function QuestClean.listStaleItems(known)
 		for slot = 1, size do
 			local info = known and known[bag] and known[bag][slot]
 			if info == nil then info = Store.getSlotInfo(realm, charKey, false, bag, slot) end
-			local reserved = ns.Reserve and ns.Reserve.protects and ns.Reserve.protects(bag, slot)
-			if info and info.itemID and not info.isLocked and info.questStale and not reserved then
+			if info and info.questStatus == "unsure" then unsure = unsure + 1 end
+			if info and info.itemID and not info.isLocked and info.questStale then
 				list[#list + 1] = {
 					bag = bag,
 					slot = slot,
@@ -717,7 +855,25 @@ function QuestClean.listStaleItems(known)
 		if ra ~= rb then return ra < rb end
 		return (a.name or "") < (b.name or "")
 	end)
-	return list
+	return list, unsure
+end
+
+-- One line in the action log: how the quest log was read and what became of every quest item, for bug reports.
+function QuestClean.logState()
+	if not (ns.Core and ns.Core.log) then return end
+	local snap, items = buildQuestLogSnapshot(), {}
+	local realm, charKey = Store.current()
+	for _, bag in ipairs(ns.getInventoryBags(false)) do
+		for slot = 1, Store.getBagNumSlots(bag) do
+			local info = Store.getSlotInfo(realm, charKey, false, bag, slot)
+			if info and info.questStatus then
+				items[#items + 1] = info.itemID .. "=" .. info.questStatus .. (info.questID and (":" .. info.questID) or "")
+			end
+		end
+	end
+	ns.Core.log(string.format("QuestClean: %d quests%s, %d blind, Questie %s | %s", #snap.quests,
+		snap.incomplete and " (incomplete)" or "", #snap.blindQuests,
+		itemQuests and "read" or questReader and "reading" or questieAdapter and "yes" or "no", table.concat(items, " ")))
 end
 
 -- Quick lookup for tooltip annotation when hovering an item that sits in the player's bags.
@@ -743,7 +899,6 @@ function QuestClean.getStaleInfoForItem(itemID)
 						reasonEn = info.questReasonEn,
 					}
 				end
-				return nil
 			end
 		end
 	end
@@ -773,13 +928,12 @@ function QuestClean.deleteSlot(bag, slot, expectedItemID)
 		if ns.Print then ns.Print(L("Eşya artık bu slotta değil; liste yenilendi.", "Item is no longer in that slot; list refreshed.")) end
 		return false
 	end
-	if not info.questStale then
-		if ns.Print then ns.Print(L("Bu eşya artık aktif veya korunan bir görev eşyası; silinmedi.", "This item is now active or protected; not deleted.")) end
-		return false
-	end
-
 	if ns.Reserve and ns.Reserve.protects and ns.Reserve.protects(bag, slot) then
 		if ns.Print then ns.Print(L("Bu eşya rezerve bir slotta; silinmedi.", "This item is in a reserved slot; not deleted.")) end
+		return false
+	end
+	if not info.questStale then
+		if ns.Print then ns.Print(L("Bu eşya artık aktif veya korunan bir görev eşyası; silinmedi.", "This item is now active or protected; not deleted.")) end
 		return false
 	end
 

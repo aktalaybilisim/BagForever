@@ -135,5 +135,5 @@
   "IsCurrentSpell",
   "MerchantSellAllJunkButton",
   "SpellIsTargeting",
-  "InRepairMode"
+  "InRepairMode", "debugprofilestop"
 ]

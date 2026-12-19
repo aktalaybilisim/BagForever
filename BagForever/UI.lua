@@ -2474,7 +2474,8 @@ local QC_ROW_H = 40
 
 local function refreshQuestCleanList()
 	if not questCleanWin or not db then return end
-	local items = (ns.QuestClean and ns.QuestClean.listStaleItems) and ns.QuestClean.listStaleItems() or {}
+	local items, unsure = ns.QuestClean.listStaleItems()
+	local reading = ns.QuestClean.isReading()
 	questCleanWin._entries = items
 
 	local maxOff = math.max(0, #items - QC_ROWS)
@@ -2516,14 +2517,27 @@ local function refreshQuestCleanList()
 	end
 
 	if questCleanWin._emptyHint then
+		local hint = L("Çantada tamamlanmış veya eski görev eşyası bulunamadı.", "No completed or stale quest items found in your bags.")
+		if reading then
+			hint = L("Questie'nin görevleri okunuyor...", "Reading Questie's quests...")
+		elseif unsure > 0 then
+			hint = string.format(L("%d görev eşyası belirsiz: günlüğündeki bir görev isteyebilir.",
+				"%d not certain: a quest in your log may need them."), unsure)
+		end
+		setText(questCleanWin._emptyHint, hint)
 		questCleanWin._emptyHint:SetShown(#items == 0)
 	end
 	if questCleanWin._status then
-		if #items == 0 then
-			setText(questCleanWin._status, L("Çanta temiz", "Bags clean"))
-		else
-			setText(questCleanWin._status, string.format(L("%d tamamlanmış, %d kontrol edilecek", "%d completed, %d to check"), doneCnt, checkCnt))
+		local text = ""
+		if #items > 0 then
+			text = string.format(L("%d tamamlanmış, %d kontrol edilecek", "%d completed, %d to check"), doneCnt, checkCnt)
+		elseif unsure == 0 and not reading then
+			text = L("Çanta temiz", "Bags clean")
 		end
+		if unsure > 0 and not reading then
+			text = text .. (text ~= "" and ", " or "") .. string.format(L("%d belirsiz", "%d not certain"), unsure)
+		end
+		setText(questCleanWin._status, text)
 	end
 	if questCleanWin._resetKeptBtn then
 		local kept = (ns.QuestClean and ns.QuestClean.keptCount) and ns.QuestClean.keptCount() or 0
@@ -2564,8 +2578,6 @@ local function buildQuestCleanWindow()
 	emptyHint:SetPoint("CENTER", 0, 0)
 	emptyHint:SetWidth(360)
 	emptyHint:SetJustifyH("CENTER")
-	setText(emptyHint, L("Çantada tamamlanmış veya eski görev eşyası bulunamadı.",
-		"No completed or stale quest items found in your bags."))
 	emptyHint:Hide()
 	questCleanWin._emptyHint = emptyHint
 
@@ -3205,6 +3217,7 @@ function UI.openQuestClean()
 	if ns.QuestClean and ns.QuestClean.invalidate then ns.QuestClean.invalidate() end
 	questCleanWin._offset = 0
 	refreshQuestCleanList()
+	ns.QuestClean.logState()
 	questCleanWin:Show()
 end
 

@@ -1653,6 +1653,144 @@ do
 	ns.QuestClean.resetAdapters()
 end
 
+-- 20b. Questie names an item's quests only on the quests' side, and reserved slots stay out of the cleanup
+do
+	local function def(id, name) ITEM_DB[id] = { name, "|cffffffff|Hitem:" .. id .. "|h[" .. name .. "]|h|r", 1, 1, 0, "Quest", "Quest", 20, "", 134327, 0, 12, 0, 1 } end
+	local function mk(id, n) return { itemID = id, stackCount = n or 1, hyperlink = ITEM_DB[id][2], iconFileID = ITEM_DB[id][10], quality = ITEM_DB[id][3] } end
+	local oldLang = ns.lang
+	ns.lang = "en"
+	def(91020, "Gem of the First Khan")
+	def(91021, "Lamora's Key")
+	def(91022, "Mana-Siphoning Wand")
+	def(91023, "Severed Legashi Horn")
+	def(91024, "Honey Ripple")
+	def(91025, "Brand New Token")
+	local oldLog, oldInfo, oldText, oldUse = C_QuestLog, C_Container.GetContainerItemQuestInfo, GetQuestLogQuestText, GetItemSpell
+	local starts = {} -- [slot] = the quest the game says the item starts
+	C_Container.GetContainerItemQuestInfo = function(_, sl) return { isQuestItem = true, questID = starts[sl], isActive = false } end
+	GetItemSpell = function(id) if tostring(id):find("91020", 1, true) or tostring(id):find("91022", 1, true) then return "Use", 1 end end
+	-- The log holds a delivery quest without objective lines, which Questie knows
+	local log = { { title = "Camp Mojache", questID = 801 }, { title = "Ley of the Land", questID = 802 } }
+	local done, reads = { [803] = true }, 0
+	C_QuestLog = {
+		IsQuestFlaggedCompleted = function(qid) return done[qid] == true end,
+		IsOnQuest = function(qid) for _, e in ipairs(log) do if e.questID == qid then return true end end return false end,
+		GetNumQuestLogEntries = function() return #log, #log end,
+		GetInfo = function(i) return log[i] end,
+		GetQuestObjectives = function(qid) return qid == 802 and { { text = "0/1 Tear of Mennar" } } or {} end,
+	}
+	GetQuestLogQuestText = function(i) return "Story " .. log[i].questID, "Summary " .. log[i].questID end
+	local quests = {
+		[801] = { name = "Camp Mojache" },
+		[802] = { name = "Ley of the Land", sourceItemId = 91022, objectives = { nil, nil, { { 91099 } } } },
+		[803] = { name = "Admiral Lamora", requiredSourceItems = { 91021 } },
+		[804] = { name = "The Pariah's Instructions", requiredSourceItems = { 91020 }, objectives = { nil, nil, { { 91098 } } } },
+		[805] = { name = "A Sticky Situation", objectives = { nil, nil, { { 91024 } } }, preQuestSingle = { 806 } },
+		[806] = { name = "Ripple Recovery" },
+	}
+	for i = 900, 999 do quests[i] = { name = "Filler " .. i } end
+	GetLibQuestieDB = function() return {
+		Item = { Get = function(id, key) return key == "name" and id ~= 91025 and ITEM_DB[id] and ITEM_DB[id][1] or nil end },
+		Quest = {
+			Get = function(qid, key) reads = reads + 1 return quests[qid] and quests[qid][key] end,
+			GetAllIds = function() local ids = {} for qid in pairs(quests) do ids[#ids + 1] = qid end table.sort(ids) return ids end,
+		},
+	} end
+	fakeBags[0].items = { [1] = mk(91020), [2] = mk(91021), [3] = mk(91022), [4] = mk(91023, 12), [5] = mk(91024, 2), [6] = mk(91025) }
+	local function info(sl)
+		local realm, charKey = ns.Store.current()
+		return ns.Store.getSlotInfo(realm, charKey, false, 0, sl)
+	end
+	local function slots()
+		local list, unsure = ns.QuestClean.listStaleItems()
+		local t = {}
+		for _, it in ipairs(list) do t[#t + 1] = it.slot .. "=" .. it.status end
+		table.sort(t)
+		return table.concat(t, " "), unsure
+	end
+	local function settle() for _ = 1, 20 do if ns.QuestClean.isReading() then runTimers(1) end end end
+	local win = BagForeverQuestCleanFrame
+	local function hint() return win._emptyHint:GetText() or "" end
+
+	ns.QuestClean.resetAdapters()
+	ns.UI.showBags()
+	ns.UI.openQuestClean()
+	local listed, unsure = slots()
+	expect(listed == "" and unsure > 0 and ns.QuestClean.isReading(), "While Questie's quests are being read nothing is called stale")
+	expect(win._emptyHint:IsShown() and not (win._status:GetText() or ""):find("clean", 1, true), "And the window does not say the bags are clean")
+	local before = reads
+	InCombatLockdown = function() return true end
+	runTimers(3)
+	expect(reads == before and ns.QuestClean.isReading(), "In combat the reading waits")
+	InCombatLockdown = function() return false end
+	runTimers(1)
+	expect(reads > before and ns.QuestClean.isReading(), "After it the quests are read in parts")
+	settle()
+	listed, unsure = slots()
+	expect(listed == "1=abandoned 2=completed 4=unmatched 5=abandoned", "A delivery quest Questie knows no longer hides the leftovers (" .. listed .. ")")
+	expect(info(1).questName == "The Pariah's Instructions" and info(2).questName == "Admiral Lamora", "Each names its quest, also a usable item and a key")
+	expect(info(3).questStatus == "active" and info(3).questID == 802, "The item a quest in the log hands out is active although no objective names it")
+	expect(info(6).questStatus == "unsure" and unsure == 1, "An item Questie does not know stays uncertain while a delivery quest is in the log")
+	expect(#win._entries == 4 and not win._emptyHint:IsShown() and win._status:GetText():find("1 not certain", 1, true) ~= nil, "The open window fills by itself and counts the uncertain one")
+	fakeBags[0].items[1].quality = 3
+	ns.QuestClean.invalidate()
+	expect(info(1).questStatus == "permanent", "A rare item whose quest is still to be done is left alone")
+	done[804] = true
+	ns.QuestClean.invalidate()
+	expect(info(1).questStatus == "completed", "Once that quest is done it is listed too")
+	fakeBags[0].items[1].quality, done[804] = 1, nil
+	ns.QuestClean.invalidate()
+	slots()
+	expect(not ns.QuestClean.isReading(), "The quests are read only once")
+
+	-- The quest before the item's quest is in the log
+	log[3] = { title = "Ripple Recovery", questID = 806 }
+	ns.QuestClean.invalidate()
+	expect(info(5).questStatus == "unsure", "An item for the next quest of a chain in the log is kept")
+	log[3] = { title = "Something New", questID = 1500 }
+	ns.QuestClean.invalidate()
+	listed, unsure = slots()
+	expect(listed == "" and unsure == 5, "A delivery quest Questie does not know still keeps everything (" .. listed .. ")")
+	ns.UI.refreshQuestClean()
+	expect(win._emptyHint:IsShown() and hint():find("5 not certain", 1, true) ~= nil and not win._status:GetText():find("clean", 1, true), "And the window says how many are uncertain instead of a clean bag")
+	log[3] = nil
+	ns.QuestClean.invalidate()
+
+	-- Reserved slots
+	fakeBags[0].items[7], fakeBags[0].items[8] = mk(91021), mk(91023)
+	starts[8], done[807] = 807, true
+	ns.UI.refreshBags(true)
+	local bag = BagForeverBagFrame
+	local function cross(sl) return bag._slotsByBag[0][sl]._questStaleBadge:IsShown() end
+	expect(slots() == "1=abandoned 2=completed 4=unmatched 5=abandoned 7=completed 8=completed" and cross(2) and cross(8), "Before reserving, six are listed and marked")
+	ns.Reserve.toggleSlot(0, 2)
+	ns.Reserve.toggleSlot(0, 8)
+	expect(slots() == "1=abandoned 4=unmatched 5=abandoned 7=completed", "Items in reserved slots are not in the list")
+	expect(not cross(2) and not cross(8) and cross(7), "They have no cross, the copy in a free slot does")
+	expect(not bag._slotsByBag[0][8]._questBang:IsShown(), "Nor does a finished quest's starter get its exclamation mark back")
+	expect(bag._questCleanBtn:IsShown() and bag._questCleanBtn:GetText() == "Quest (4)", "The button does not count them")
+	expect(ns.QuestClean.getStaleInfoForItem(91021).status == "completed", "The tooltip still warns about the free copy")
+	fakeBags[0].items[7] = nil
+	ns.QuestClean.invalidate()
+	expect(ns.QuestClean.getStaleInfoForItem(91021) == nil, "With only the reserved one left it says nothing")
+	expect(ns.QuestClean.deleteSlot(0, 2, 91021) == false and fakeBags[0].items[2] ~= nil, "A reserved quest item cannot be deleted")
+	ns.Reserve.toggleSlot(0, 2)
+	ns.Reserve.toggleSlot(0, 8)
+
+	fakeBags[0].items = { [4] = mk(91023) }
+	log[1], log[2] = { title = "Ley of the Land", questID = 802 }, nil
+	ns.QuestClean.keepItem(91023)
+	ns.UI.refreshQuestClean()
+	expect(win._emptyHint:IsShown() and win._status:GetText() == "Bags clean", "With nothing left and nothing uncertain the bags are clean")
+	ns.QuestClean.resetKept()
+
+	ns.lang = oldLang
+	GetLibQuestieDB, C_QuestLog, C_Container.GetContainerItemQuestInfo, GetQuestLogQuestText, GetItemSpell = nil, oldLog, oldInfo, oldText, oldUse
+	fakeBags[0].items = {}
+	win:Hide()
+	ns.QuestClean.resetAdapters()
+end
+
 -- 21. Combat: slots answer clicks after an alt was viewed, and a dragged window is let go
 do
 	local win = _G.BagForeverBagFrame
