@@ -158,6 +158,31 @@ local function createButton(parent, width, height, label, onClick, tipText)
 	return b
 end
 
+-- Forever sells bank tabs only to its own code: C_Bank.PurchaseBankTab is forbidden from an addon, also behind a click.
+-- Blizzard ships a button template for addons that opens its purchase popup, so one lies over ours and takes the click.
+-- Never set its OnClick: the purchase would be ours again, and blocked. Nil on Classic Era, where PurchaseSlot is free.
+local BUY_TAB_TEMPLATE = "BankPanelPurchaseButtonScriptTemplate"
+local function coverWithBuyTabButton(owner)
+	if owner._buyTabBtn then return owner._buyTabBtn end
+	local bankType = Enum and Enum.BankType and Enum.BankType.Character
+	if bankType == nil or not (C_XMLUtil and C_XMLUtil.GetTemplateInfo and C_XMLUtil.GetTemplateInfo(BUY_TAB_TEMPLATE)) then
+		return nil
+	end
+	local cover = CreateFrame("Button", nil, owner, BUY_TAB_TEMPLATE)
+	cover:SetAttribute("overrideBankType", bankType)
+	cover:SetAllPoints(owner)
+	-- The button below keeps its look and its tooltip.
+	local function pass(event)
+		local fn = owner:GetScript(event)
+		if fn then fn(owner) end
+	end
+	cover:SetScript("OnEnter", function() owner:LockHighlight(); pass("OnEnter") end)
+	cover:SetScript("OnLeave", function() owner:UnlockHighlight(); pass("OnLeave") end)
+	cover:SetScript("OnHide", function() owner:UnlockHighlight() end)
+	owner._buyTabBtn = cover
+	return cover
+end
+
 -- Native WoW Slot Icon Button (Style A: crisp 22x22 WoW icon inside Blizzard's metallic UI-Quickslot2 frame)
 local function createIconButton(parent, size, texturePath, onClick, tipTitle, tipBody)
 	local b = CreateFrame("Button", nil, parent)
@@ -1139,6 +1164,7 @@ local function updateBankBuyControls(win, realm, charKey, gridW)
 			win._buySlotBtn:Show()
 			if win._buySlotBtn.Enable then win._buySlotBtn:Enable() end
 			win._buySlotBtn:SetAlpha(canAfford and 1.0 or 0.85)
+			coverWithBuyTabButton(win._buySlotBtn)
 		else
 			win._buySlotBtn:Hide()
 		end
@@ -1260,6 +1286,10 @@ local function refreshBagBar(win, bags, realm, charKey, cols, gridW)
 				b:SetAlpha(hidden and 0.4 or 1.0)
 			end
 		end
+
+		local canBuyHere = (isLive and not isPurchased) and true or false
+		local buyTabBtn = b._buyTabBtn or (canBuyHere and coverWithBuyTabButton(b))
+		if buyTabBtn then buyTabBtn:SetShown(canBuyHere) end
 
 		b:SetScript("OnEnter", function(self)
 			local isKeyToggle = (not win._isBank) and (kind == "key")

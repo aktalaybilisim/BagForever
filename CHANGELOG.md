@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3
+
+- **Buying a bank slot works on WoW Forever:** "Buy Slot" and the locked slots in the bank's bag bar ended in "BagForever has been blocked from an action only available to the Blizzard UI", because Forever takes a bank tab purchase only from its own code. A click now opens the game's own purchase popup, and the bank shows the new slot after Yes. Classic Era is unchanged.
+
 ## 0.5.2
 
 - **Leftover quest items are found again when you use Questie:** since 0.5.1 one delivery quest in your log (a quest without an objective line) was enough to keep every leftover out of the quest item cleanup. Questie knows those quests, but it names an item's quests almost only on the quests' side, where Bag Forever did not look. Now it reads what each quest asks for, uses and hands out, once per session, a few milliseconds in each frame and not in combat. So an item is matched to its quest by ID: it is listed when that quest is finished or not in your log, with the quest's name, and kept when a quest in your log, or the next one of its chain, needs it.

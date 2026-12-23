@@ -93,11 +93,6 @@ local function onBlocked(kind, addon, fn)
 	end
 	if combat or now() - lastBlockedSay < 30 then return end
 	lastBlockedSay = now()
-	if tostring(fn):find("PurchaseBankTab", 1, true) then
-		Print(L("Oyun banka sekmesi alımını yalnızca Blizzard bankasından kabul ediyor. Bankacıyla Shift'e basılı tutarak konuşun ve oradan satın alın.",
-			"The game only allows buying bank tabs from Blizzard's bank frame. Hold Shift while talking to the banker to buy it there."))
-		return
-	end
 	Print(L("Oyun şu işlemi engelledi: ", "The game blocked this call: ") .. tostring(fn)
 		.. L(" (detaylar /bagf log içinde)", " (details in /bagf log)"))
 end
@@ -130,12 +125,14 @@ end
 
 local pendingBuyCost = nil
 
+-- Classic Era only. Forever's C_Bank.PurchaseBankTab is closed to addons: there UI.lua puts Blizzard's own buy button on
+-- top of ours.
 StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"] = {
 	text = "",
 	button1 = "Purchase",
 	button2 = "Cancel",
 	OnAccept = function()
-		if not Store.atBank then return end
+		if not (Store.atBank and PurchaseSlot) then return end
 		if InCombatLockdown and InCombatLockdown() then
 			Print(L("Savaş sırasında banka slotu satın alınamaz.", "Cannot purchase a bank slot during combat."))
 			return
@@ -157,18 +154,7 @@ StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"] = {
 			Print(errMsg)
 			return
 		end
-		local bankType = Enum and Enum.BankType and Enum.BankType.Character
-		local bought = false
-		if PurchaseSlot then
-			bought = pcall(PurchaseSlot)
-		elseif C_Bank and C_Bank.PurchaseBankTab and bankType ~= nil then
-			bought = pcall(C_Bank.PurchaseBankTab, bankType)
-		else
-			Print(L("Banka sekmesi almak için bankacıyla Shift basılıyken konuşun; Blizzard'ın bankası açılır.",
-				"To buy a bank tab, hold Shift while talking to the banker to open Blizzard's bank."))
-			return
-		end
-		if bought and C_Timer and C_Timer.After then
+		if pcall(PurchaseSlot) and C_Timer and C_Timer.After then
 			C_Timer.After(0.4, function()
 				if Store.atBank then
 					Store.scanBank()
@@ -185,6 +171,11 @@ StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"] = {
 
 function Core.askBuyBankSlot(cost)
 	if not Store.atBank then return end
+	if not PurchaseSlot then
+		Print(L("Banka sekmesi almak için bankacıyla Shift basılıyken konuşun; Blizzard'ın bankası açılır.",
+			"To buy a bank tab, hold Shift while talking to the banker to open Blizzard's bank."))
+		return
+	end
 	if InCombatLockdown and InCombatLockdown() then
 		Print(L("Savaş sırasında banka slotu satın alınamaz.", "Cannot purchase a bank slot during combat."))
 		return

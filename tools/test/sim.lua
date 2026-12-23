@@ -171,6 +171,13 @@ CreateFrame = function(_, name, parent, template)
 		local p = f
 		while p and p ~= UIParent do rawset(p, "_protected", true); p = rawget(p, "_parent") end
 	end
+	-- Blizzard's bank tab button for addons: its own OnClick opens Blizzard's popup.
+	if template == "BankPanelPurchaseButtonScriptTemplate" then
+		f._OnClick = function(self)
+			StaticPopup_Show("CONFIRM_BUY_BANK_TAB", nil, nil, { bankType = self:GetAttribute("overrideBankType") })
+		end
+		f._blizzardOnClick = f._OnClick
+	end
 	return f
 end
 
@@ -582,6 +589,8 @@ fire("BANKFRAME_OPENED")
 runTimers()
 expect(_G.BagForeverBankFrame._buySlotBtn and _G.BagForeverBankFrame._buySlotBtn:IsShown(),
 	"Bank window shows Buy Slot button when live at banker with unpurchased slots")
+expect(_G.BagForeverBankFrame._buySlotBtn._buyTabBtn == nil,
+	"Classic Era has no Blizzard bank tab button, so Buy Slot keeps its own click")
 ns.Core.askBuyBankSlot(20000)
 StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"].OnAccept()
 expect(bankSlotBoughtCount == 1 and bankSlotsPurchased == 2,
@@ -986,25 +995,29 @@ do
 	IsShiftKeyDown, GetCursorPosition = oldShift, oldCursor
 end
 
--- 17. WoW Forever C_Bank purchase info (exact tabCost, Buy Slot button, confirmation popup with price, PurchaseBankTab)
+-- 17. WoW Forever C_Bank purchase info (exact tabCost, Buy Slot button) and buying through Blizzard's own button:
+-- C_Bank.PurchaseBankTab is forbidden for addons
 local origGetNumBank, origGetBankCost, origPurchaseSlot = GetNumBankSlots, GetBankSlotCost, PurchaseSlot
 GetNumBankSlots, GetBankSlotCost, PurchaseSlot = nil, nil, nil
 Enum.BankType = { Character = 0, Account = 2 }
 local cBankTabs = { { ID = 6 }, { ID = 7 }, { ID = 8 }, { ID = 9 } }
-local cBankBuyCalls = 0
-local cBankNextCost = GetMoney() + 250000 -- higher than player's gold -> tests confirmation popup + OnAccept gold check
-local lastPopupShown = nil
-local lastUiError = nil
+local cBankBuyCalls, cBankForbidden, fromBlizzard = 0, 0, false
+local cBankNextCost = GetMoney() + 250000 -- higher than player's gold
+local lastPopupShown, lastPopupData = nil, nil
 local origPopupShow = StaticPopup_Show
-StaticPopup_Show = function(which) lastPopupShown = which end
-UIErrorsFrame = { AddMessage = function(_, msg) lastUiError = msg end }
+StaticPopup_Show = function(which, _, _, data) lastPopupShown, lastPopupData = which, data end
+C_XMLUtil = { GetTemplateInfo = function(name)
+	if name == "BankPanelPurchaseButtonScriptTemplate" then return { type = "Button", width = 0, height = 0 } end
+end }
 C_Bank = {
 	CloseBankFrame = function() end,
 	FetchPurchasedBankTabData = function() return cBankTabs end,
 	HasMaxBankTabs = function() return #cBankTabs >= 9 end,
 	FetchNextPurchasableBankTabData = function() return { tabCost = cBankNextCost, canAfford = (GetMoney() >= cBankNextCost) } end,
 	PurchaseBankTab = function(bt)
-		if bt == 0 then
+		if not fromBlizzard then
+			cBankForbidden = cBankForbidden + 1
+		elseif bt == 0 then
 			cBankBuyCalls = cBankBuyCalls + 1
 			cBankTabs[#cBankTabs + 1] = { ID = 5 + #cBankTabs + 1 }
 		end
@@ -1017,21 +1030,52 @@ expect(pNum == 4 and pFull == false and pCost == cBankNextCost and pLive == true
 	"WoW Forever C_Bank returns exact purchased count (4) and next slot cost")
 expect(_G.BagForeverBankFrame._buySlotBtn and _G.BagForeverBankFrame._buySlotBtn:IsShown(),
 	"Bank window shows Buy Slot button on WoW Forever via C_Bank even when short on gold")
-ns.Core.askBuyBankSlot(nil)
-expect(lastPopupShown == "BAGFOREVER_BUY_BANK_SLOT" and StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"].text:find("UI-GoldIcon", 1, true) ~= nil,
-	"Clicking unpurchased bank slot opens confirmation popup showing exact price even when short on gold")
-StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"].OnAccept()
-expect(cBankBuyCalls == 0 and lastUiError ~= nil,
-	"Accepting confirmation popup while short on gold blocks purchase and reports on-screen error")
-cBankNextCost = 10000 -- 1g (affordable)
-lastPopupShown = nil
-ns.Core.askBuyBankSlot(nil)
-expect(lastPopupShown == "BAGFOREVER_BUY_BANK_SLOT" and StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"].text:find("1", 1, true) ~= nil,
-	"Clicking unpurchased bank slot opens confirmation popup when affordable")
-StaticPopupDialogs["BAGFOREVER_BUY_BANK_SLOT"].OnAccept()
-expect(cBankBuyCalls == 1 and #cBankTabs == 5,
-	"Accepting confirmation popup when affordable calls C_Bank.PurchaseBankTab(Character) on WoW Forever")
+do
+	local win = _G.BagForeverBankFrame
+	local function clickAndConfirm(btn, what)
+		lastPopupShown, lastPopupData = nil, nil
+		expect(btn and btn:IsShown() and btn._OnClick == btn._blizzardOnClick, what .. ": Blizzard's button lies on top, its OnClick untouched")
+		btn._OnClick(btn)
+		expect(lastPopupShown == "CONFIRM_BUY_BANK_TAB" and lastPopupData.bankType == 0,
+			what .. " opens Blizzard's purchase popup for the character bank")
+		fromBlizzard = true
+		C_Bank.PurchaseBankTab(lastPopupData.bankType)
+		fromBlizzard = false
+		fire("BANK_TABS_CHANGED", 0)
+		runTimers()
+	end
+	cBankNextCost = 10000
+	clickAndConfirm(win._buySlotBtn._buyTabBtn, "Buy Slot")
+	expect(cBankBuyCalls == 1 and #cBankTabs == 5, "The bank shows the new tab after BANK_TABS_CHANGED")
+
+	local covered, open = 0, 0
+	for _, b in ipairs(win._bagButtons) do
+		if b:IsShown() then
+			if b._buyTabBtn and b._buyTabBtn:IsShown() then covered = covered + 1 else open = open + 1 end
+		end
+	end
+	expect(covered == #win._bagButtons - open and covered > 0 and open >= 5,
+		"Only slots still to be bought are covered (" .. covered .. " covered, " .. open .. " free)")
+	local nextBtn
+	for _, b in ipairs(win._bagButtons) do
+		if not nextBtn and b._buyTabBtn and b._buyTabBtn:IsShown() then nextBtn = b end
+	end
+	wipe(tipLines)
+	nextBtn._buyTabBtn._OnEnter(nextBtn._buyTabBtn)
+	expect(#tipLines > 0 and table.concat(tipLines, "\n"):find("#6", 1, true) ~= nil,
+		"The covered slot still shows its own tooltip")
+	nextBtn._buyTabBtn._OnLeave(nextBtn._buyTabBtn)
+	clickAndConfirm(nextBtn._buyTabBtn, "The next bank slot")
+	expect(#cBankTabs == 6 and not nextBtn._buyTabBtn:IsShown(), "A bought slot is clickable again as a bag slot")
+
+	-- Without the template the click only says how to buy, it never tries the forbidden call.
+	lastPopupShown = nil
+	ns.Core.askBuyBankSlot(nil)
+	expect(lastPopupShown == nil and chatOut[#chatOut]:find("Shift", 1, true) ~= nil and cBankForbidden == 0,
+		"Bag Forever itself never calls C_Bank.PurchaseBankTab")
+end
 fire("BANKFRAME_CLOSED")
+C_XMLUtil = nil
 StaticPopup_Show = origPopupShow
 GetNumBankSlots, GetBankSlotCost, PurchaseSlot = origGetNumBank, origGetBankCost, origPurchaseSlot
 

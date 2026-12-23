@@ -111,6 +111,7 @@
   "ContainerFrameCombinedBags",
   "MerchantFrame",
   "C_Bank",
+  "C_XMLUtil",
   "C_CVar",
   "C_NewItems",
   "ItemLocation",
