@@ -76,6 +76,7 @@ mail that is gone because you forgot its last day.
   at it and your reserved slots light up.
 - **Made for swapping gear.** Put on a fishing pole or a trinket from a reserved slot and what you had on takes its place,
   protected. If the pole takes your off-hand off too, that gets a padlock of its own until you wear it again.
+- **Sorted bags, same padlocks.** When the game's own bag sort moves your items, the padlocks go with them.
 - **You pick what it stops:** selling, disenchanting, the bank, or all three.
 - **The rest of the addon minds it too.** Selling junk, deleting junk and the quest item list pass a reserved slot by.
 
@@ -134,7 +135,7 @@ to see only what is in it.
 ![Yours in a minute](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/12_settings.jpg)
 
 Tick what you want and leave the rest. The bags can be 6 to 16 columns wide. The bags, the bank, the mail, the search, the
-sort and the junk button can each have a key of their own.
+sort and the junk button can each have a key of their own. Every character keeps its own settings and its own padlocks.
 
 ## Getting started
 
@@ -256,6 +257,7 @@ unuttuğunuz için kaybolan posta yok.
   Üstüne gelince rezerve slotlarınız parlar.
 - **Ekipman değiştirmek için birebir.** Rezerve slottan olta ya da trinket takın; üstünüzdeki onun yerine geçer ve korunur.
   Olta off-hand'inizi de çıkarırsa o da yeniden takana kadar kendi kilidini alır.
+- **Çanta düzenlenir, kilitler şaşmaz.** Oyunun kendi çanta düzenlemesi eşyaların yerini değiştirirse kilitler onlarla gider.
 - **Neyi engelleyeceğini siz seçin:** satış, disenchant, banka ya da üçü birden.
 - **Eklentinin kalanı da uyar.** Çöp satma, çöp silme ve eski görev eşyaları listesi rezerve slotu atlar.
 
@@ -300,7 +302,8 @@ onun içindekileri görün.
 ### Bir dakikada size göre
 
 İstediklerinizi işaretleyin, gerisini bırakın. Çanta 6 ile 16 sütun arasında olabilir. Çantaya, bankaya, postaya, aramaya,
-düzenlemeye ve çöp düğmesine ayrı ayrı tuş verebilirsiniz.
+düzenlemeye ve çöp düğmesine ayrı ayrı tuş verebilirsiniz. Her karakterin
+ayarları ve kilitleri kendine aittir.
 
 ### Başlarken
 

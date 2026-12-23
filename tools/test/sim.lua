@@ -312,7 +312,9 @@ fakeBags = {
 	} },
 }
 
+local nativeSortCalled = 0
 C_Container = {
+	SortBags = function() nativeSortCalled = nativeSortCalled + 1 end,
 	GetContainerNumSlots = function(b) return fakeBags[b] and fakeBags[b].size or 0 end,
 	GetContainerNumFreeSlots = function(b)
 		local bd = fakeBags[b]
@@ -542,8 +544,6 @@ C_Container.GetContainerItemQuestInfo = function(b, s)
 	if it and it.itemID == 99901 then return { isQuestItem = true, questID = 777, isActive = false } end
 	return { isQuestItem = false }
 end
-local nativeSortCalled = 0
-C_Container.SortBags = function() nativeSortCalled = nativeSortCalled + 1 end
 -- Default instant sort merges ONLY partial stacks (never calls slow/buggy C_Container.SortBags)
 ns.Sort.run(false)
 runTimers(10)
@@ -583,6 +583,8 @@ expect(movedBtn and movedBtn._info and movedBtn._info.itemID == 6948 and movedBt
 -- Explicit native physical sort still works if specifically requested
 ns.Sort.run(false, true)
 expect(nativeSortCalled == 1, "Explicit physical sort calls C_Container.SortBags() once")
+clock = clock + 10
+runTimers(5)
 
 -- 9b. Bank bag slot purchase UI & PurchaseSlot flow
 fire("BANKFRAME_OPENED")
@@ -1311,7 +1313,7 @@ do
 
 	fakeBags[0].items = { [1] = mk(99903, 1), [2] = mk(99903, 1), [3] = mk(2934, 1), [4] = mk(3670, 1) }
 	fakeBags[1].items = {}
-	BagForeverDB.autoSellJunk = false
+	ns.Core.db().autoSellJunk = false
 	ns.UI.showBags()
 	ns.UI.refreshBags(true)
 	local win = _G.BagForeverBagFrame
@@ -1354,19 +1356,19 @@ do
 	win._reserveBtn._tex.SetTexture = function(_, t) art.button = t:match("[^\\]+$") end
 	slots[1]._reserveBadge.SetTexture = function(_, t) art.badge = t:match("[^\\]+$") end
 	win._reserveBtn._OnClick(win._reserveBtn, "LeftButton")
-	expect(BagForeverDB.reserveEnabled == false and not covered(1) and slots[1]._reserveBadge:IsShown(), "The switch turns protection off and keeps the slot marked")
+	expect(ns.Core.db().reserveEnabled == false and not covered(1) and slots[1]._reserveBadge:IsShown(), "The switch turns protection off and keeps the slot marked")
 	expect(art.button == "ReserveOff" and art.badge == "LockOpen", "Off: the button and the marked slots show an open padlock")
 	win._reserveBtn._OnClick(win._reserveBtn, "LeftButton")
-	expect(BagForeverDB.reserveEnabled == true and covered(1), "The switch turns protection on again")
+	expect(ns.Core.db().reserveEnabled == true and covered(1), "The switch turns protection on again")
 	expect(art.button == "Reserve" and art.badge == "Lock", "On: both show a closed padlock")
 	win._reserveBtn._OnEnter(win._reserveBtn)
 	expect(slots[1]._focusTex:IsShown() and not slots[2]._focusTex:IsShown(), "Pointing at the padlock button lights up the reserved slots only")
 	win._reserveBtn._OnLeave(win._reserveBtn)
 	expect(not slots[1]._focusTex:IsShown(), "Their light goes out when the mouse leaves the button")
-	BagForeverDB.reserveSell = false
+	ns.Core.db().reserveSell = false
 	ns.Reserve.refresh()
 	expect(not covered(1), "Selling can be allowed in Settings on its own")
-	BagForeverDB.reserveSell = true
+	ns.Core.db().reserveSell = true
 	ns.Reserve.refresh()
 
 	-- Junk: auto-sell, Del Junk and Blizzard's "sell all junk" button
@@ -1419,10 +1421,10 @@ do
 	frame()
 	expect(not covered(1), "Closing the auction house uncovers the slot")
 
-	BagForeverDB.columns = 6
+	ns.Core.db().columns = 6
 	ns.UI.refreshBags(true)
 	local narrow = win._reserveBtn._w
-	BagForeverDB.columns = 10
+	ns.Core.db().columns = 10
 	ns.UI.refreshBags(true)
 	expect(narrow == 19 and win._reserveBtn._w == 22, "Toolbar buttons shrink in a 6-column window and grow back")
 
@@ -1448,12 +1450,12 @@ do
 	InCombatLockdown = function() return false end
 	fire("PLAYER_REGEN_ENABLED")
 	SlashCmdList["BAGFOREVER"]("rezerv kapat")
-	expect(BagForeverDB.reserveEnabled == false, "/bagf rezerv kapat turns protection off")
+	expect(ns.Core.db().reserveEnabled == false, "/bagf rezerv kapat turns protection off")
 	SlashCmdList["BAGFOREVER"]("reserve on")
 	ns.Reserve.toggleSlot(0, 1)
 	expect(ns.Reserve.count() == 0 and ns.Reserve.tooltip():find("0 slot", 1, true), "Tooltip counts the reserved slots")
 	ns.Reserve.onToggleClick()
-	expect(BagForeverDB.reserveEnabled == true and chatOut[#chatOut]:find("Alt", 1, true), "With nothing reserved the switch explains Alt + click")
+	expect(ns.Core.db().reserveEnabled == true and chatOut[#chatOut]:find("Alt", 1, true), "With nothing reserved the switch explains Alt + click")
 end
 
 -- 17. A two-hander worn from a reserved slot: the off-hand it takes off is protected where it lands
@@ -1569,6 +1571,119 @@ for _, withGuid in ipairs({ true, false }) do
 	expect(ns.Reserve.count() == 0, "Nothing stays reserved" .. how)
 	fakeBags[0].items = {}
 	GetInventoryItemLink, C_Item, ItemLocation, clock = oldLink, oldItem, oldLoc, oldClock
+end
+
+-- 17b. The game's own bag sort (any addon or button can start it) moves the items; the padlocks go with them
+do
+	local oldItem, oldLoc, oldClock, oldGear = C_Item, ItemLocation, clock, GetInventoryItemLink
+	local nextGuid = 0
+	local function mk(id, n)
+		nextGuid = nextGuid + 1
+		return { itemID = id, stackCount = n or 1, hyperlink = "|cffffffff|Hitem:" .. id .. "::::::::60:::::::|h[Item " .. id .. "]|h|r",
+			iconFileID = 1, quality = 1, guid = "Item-1-1-" .. nextGuid }
+	end
+	local gear = {}
+	GetInventoryItemLink = function(_, inv) return gear[inv] and gear[inv].hyperlink end
+	ItemLocation = {
+		CreateFromBagAndSlot = function(_, b, sl) return { item = fakeBags[b] and fakeBags[b].items[sl] } end,
+		CreateFromEquipmentSlot = function(_, inv) return { item = gear[inv] } end,
+	}
+	C_Item = { GetItemGUID = function(loc) return loc.item and loc.item.guid end, GetItemInfo = oldItem.GetItemInfo }
+	local function settle()
+		fire("BAG_UPDATE", 0)
+		fire("BAG_UPDATE_DELAYED")
+		runTimers(5)
+	end
+	local function marked()
+		local list = {}
+		for b = 0, 1 do for sl = 1, 16 do if ns.Reserve.isReserved(b, sl) then list[#list + 1] = b .. ":" .. sl end end end
+		return table.concat(list, " ")
+	end
+	local function drag(b, sl, toBag, toSlot)
+		C_Container.PickupContainerItem(b, sl)
+		C_Container.PickupContainerItem(toBag, toSlot)
+		settle()
+	end
+	-- The server's answer to a sort: new places, some seconds of them if it takes longer
+	local function gameSort(layout)
+		C_Container.SortBags()
+		clock = clock + 0.3
+		fakeBags[0].items = layout
+		fire("BAG_UPDATE", 0)
+		fire("BAG_UPDATE_DELAYED")
+		runTimers(1)
+	end
+
+	local stone, rod, carrot, dew, potion, potion2 = mk(6948), mk(16207), mk(11122), mk(8766, 20), mk(118, 3), mk(118, 2)
+	fakeBags[0].items = { [2] = dew, [3] = stone, [5] = rod, [7] = carrot, [9] = potion2, [10] = potion }
+	fakeBags[1].items = {}
+	settle()
+	for _, sl in ipairs({ 3, 5, 10, 12 }) do ns.Reserve.toggleSlot(0, sl) end
+	settle()
+	expect(marked() == "0:3 0:5 0:10 0:12", "Four slots are reserved, the last one empty")
+
+	gameSort({ [1] = stone, [2] = carrot, [3] = rod, [4] = potion2, [12] = dew })
+	expect(ns.Reserve.isReserved(0, 1) and ns.Reserve.isReserved(0, 3), "After the game's sort the padlocks are on the same items")
+	expect(not ns.Reserve.isReserved(0, 2) and not ns.Reserve.isReserved(0, 5) and not ns.Reserve.isReserved(0, 12), "Not on what landed in their old slots, nor in an empty reserved slot")
+	potion2.stackCount = 5
+	clock = clock + 10
+	runTimers(5)
+	settle()
+	expect(marked() == "0:1 0:3 0:4", "A reserved part stack that was put into another one keeps its padlock there")
+	local logged = false
+	for _, line in ipairs(BagForeverDB.log) do if line:find("Game bag sort, called from", 1, true) then logged = true end end
+	expect(logged, "The log says who started the game's sort")
+
+	-- An item put in an empty reserved slot by hand while a sort is still running keeps the padlock
+	ns.Reserve.toggleSlot(0, 11)
+	fakeBags[0].items[13] = mk(2592, 7)
+	C_Container.SortBags()
+	drag(0, 13, 0, 11)
+	expect(marked() == "0:1 0:3 0:4 0:11", "An empty reserved slot the player fills by hand stays reserved, also during a sort")
+	clock = clock + 10
+	runTimers(5)
+	ns.Reserve.toggleSlot(0, 11)
+	fakeBags[0].items[11] = nil
+	settle()
+
+	-- By hand the slot stays reserved, as before
+	drag(0, 1, 0, 8)
+	expect(marked() == "0:1 0:3 0:4", "An item dragged out by hand leaves the slot reserved")
+	drag(0, 2, 0, 1)
+	expect(marked() == "0:1 0:3 0:4", "What is put in it is protected")
+	clock = clock + 10
+
+	-- Worn from a reserved slot: the padlock stays for the gear that comes off, and the next sort moves it with that
+	local trinket = mk(11819)
+	gear[13], fakeBags[0].items[1] = fakeBags[0].items[1], trinket
+	fire("PLAYER_EQUIPMENT_CHANGED", 13)
+	settle()
+	expect(marked() == "0:1 0:3 0:4", "Gear worn from a reserved slot leaves the padlock for the gear that came off")
+	gameSort({ [1] = stone, [6] = trinket, [3] = rod, [4] = potion2 })
+	clock = clock + 10
+	runTimers(5)
+	expect(marked() == "0:3 0:4 0:6", "And a sort takes the padlock along with that gear")
+
+	-- Sorted while the addon was off: found at the next login, by what each slot held
+	local realm, charKey, ch = ns.Store.current()
+	expect(type(ch.reserved[6]) == "table" and ch.reserved[6].guid == trinket.guid, "A reserved slot remembers its item")
+	fakeBags[0].items = { [2] = trinket, [3] = rod, [4] = potion2, [6] = stone }
+	ns.Reserve.init(ns.Core.db())
+	runTimers(5)
+	expect(marked() == "0:2 0:3 0:4", "Items sorted while the addon was off take their padlocks along")
+
+	-- 0.5.3 saved only the slot; the item in it now is the one it means
+	ch.reserved = { [3] = true, [14] = true }
+	settle()
+	expect(marked() == "0:3 0:14" and ch.reserved[3].id == 16207 and ch.reserved[14] == true, "Reserved slots saved by 0.5.3 are kept")
+	fakeBags[0].items[3] = nil
+	settle()
+	expect(marked() == "0:3 0:14" and ch.reserved[3] == true, "An item that is used up leaves its slot reserved")
+
+	ch.reserved = nil
+	fakeBags[0].items = {}
+	settle()
+	C_Item, ItemLocation, clock, GetInventoryItemLink = oldItem, oldLoc, oldClock, oldGear
 end
 
 -- 20. Quest items that may still be needed are never offered for deletion
@@ -1896,7 +2011,7 @@ do
 		fight(false)
 		f.StartMoving, f.StopMovingOrSizing, f.GetPoint = nil, nil, nil
 	end
-	expect(BagForeverDB.bagPos and BagForeverDB.bagPos.x == 12 and BagForeverDB.bagPos.y == -34, "And that place is saved")
+	expect(ns.Core.db().bagPos and ns.Core.db().bagPos.x == 12 and ns.Core.db().bagPos.y == -34, "And that place is saved")
 	ns.UI.hideBags()
 	fakeBags[0].items = {}
 end
@@ -1907,7 +2022,7 @@ do
 	local function mk(id, n) return { itemID = id, stackCount = n or 1, hyperlink = ITEM_DB[id][2], iconFileID = ITEM_DB[id][10], quality = ITEM_DB[id][3] } end
 	local cc = C_Container
 	local oldInfo, oldQuest, oldItems, oldSize = cc.GetContainerItemInfo, cc.GetContainerItemQuestInfo, fakeBags[1].items, fakeBags[1].size
-	local oldPrice, oldStale, oldSort = BagForeverDB.lootMinPrice, BagForeverDB.markStaleQuestItems, BagForeverDB.visualSort
+	local oldPrice, oldStale, oldSort = ns.Core.db().lootMinPrice, ns.Core.db().markStaleQuestItems, ns.Core.db().visualSort
 	local reads, quests = {}, {}
 	cc.GetContainerItemInfo = function(b, s) local k = b .. ":" .. s reads[k] = (reads[k] or 0) + 1 return oldInfo(b, s) end
 	cc.GetContainerItemQuestInfo = function(b, s) local k = b .. ":" .. s quests[k] = (quests[k] or 0) + 1 return { isQuestItem = false } end
@@ -1925,7 +2040,7 @@ do
 	local function places() local t = {} eachSlot(function(b, s, btn) if btn:IsShown() then t[b .. ":" .. s] = btn._pt[4] .. "," .. btn._pt[5] end end) return t end
 	local function same(a, b) for k, v in pairs(a) do if b[k] ~= v then return false end end for k in pairs(b) do if a[k] == nil then return false end end return true end
 
-	BagForeverDB.lootMinPrice, BagForeverDB.markStaleQuestItems, BagForeverDB.visualSort = 5000, true, true
+	ns.Core.db().lootMinPrice, ns.Core.db().markStaleQuestItems, ns.Core.db().visualSort = 5000, true, true
 	fakeBags[0].items = { [1] = mk(4306, 20), [2] = mk(6948), [3] = mk(2934, 2), [4] = mk(3670, 1), [5] = mk(99901) }
 	fakeBags[1].items = {}
 	ns.UI.hideBags()
@@ -1963,7 +2078,7 @@ do
 
 	-- Another bag: the window follows by itself, with and without the visual sort
 	for _, sorted in ipairs({ true, false }) do
-		BagForeverDB.visualSort = sorted
+		ns.Core.db().visualSort = sorted
 		fakeBags[1].size = 12
 		ns.UI.refreshBags(true)
 		fakeBags[1].size = 16
@@ -1977,17 +2092,20 @@ do
 
 	eachSlot(function(_, _, b) b._OnHide, b.ClearAllPoints = nil, nil end)
 	cc.GetContainerItemInfo, cc.GetContainerItemQuestInfo = oldInfo, oldQuest
-	BagForeverDB.lootMinPrice, BagForeverDB.markStaleQuestItems, BagForeverDB.visualSort = oldPrice, oldStale, oldSort
+	ns.Core.db().lootMinPrice, ns.Core.db().markStaleQuestItems, ns.Core.db().visualSort = oldPrice, oldStale, oldSort
 	fakeBags[0].items, fakeBags[1].items, fakeBags[1].size = {}, oldItems, oldSize
 	ns.UI.hideBags()
 end
 
 -- From here on the addon is loaded again for every check: keep new scenarios above this line.
+local lastAddon
+local function cfg() return lastAddon.Core.db() end
 local function login(saved)
 	wipe(frames)
 	wipe(timers)
 	BagForeverDB, BagForeverMinimapButton = saved, nil
 	local fresh = {}
+	lastAddon = fresh
 	for _, f in ipairs(files) do assert(loadfile(dir .. "/" .. f))(ADDON, fresh) end
 	fire("ADDON_LOADED", ADDON)
 	fire("PLAYER_LOGIN")
@@ -2073,7 +2191,17 @@ for _, client in ipairs({ { "WoW Forever", 18, nil, -1, true }, { "Classic Era",
 		if backpack and client[5] then CloseAllBags() else ToggleBag(0) end
 	end)
 	MerchantFrame = frameStub("MerchantFrame", UIParent)
+	-- The bag sounds come from our window: Blizzard's own frames never show, so theirs stay silent.
+	local heard = {}
+	SOUNDKIT = { IG_BACKPACK_OPEN = 862, IG_BACKPACK_CLOSE = 863 }
+	PlaySound = function(id) heard[#heard + 1] = id == 862 and "open" or id == 863 and "close" or tostring(id) end
+	local function sounds()
+		local s = table.concat(heard, " ")
+		wipe(heard)
+		return s
+	end
 	login({})
+	expect(sounds() == "", client[1] .. ": logging in plays no bag sound")
 	local win = BagForeverBagFrame
 	local function isOpen() return win:IsShown() end
 
@@ -2085,14 +2213,17 @@ for _, client in ipairs({ { "WoW Forever", 18, nil, -1, true }, { "Classic Era",
 			seen[i] = isOpen() and "open" or "closed"
 		end
 		expect(table.concat(seen, " ") == "open closed open closed", client[1] .. ": " .. how .. " opens and closes the bags in turn")
+		expect(sounds() == "open close open close", client[1] .. ": " .. how .. " plays one bag sound for each opening and closing")
 		clock = clock + 1
 		_G[how](0)
 		win:Hide() -- Esc or the X
+		expect(sounds() == "open close", client[1] .. ": closing with Esc plays the closing sound")
 		clock = clock + 1
 		_G[how](0)
 		expect(isOpen(), client[1] .. ": after closing with Esc the next " .. how .. " opens the bags")
 		win:Hide()
 		backpack = false
+		sounds()
 	end
 
 	-- The merchant window calls OpenAllBags and CloseAllBags itself
@@ -2102,14 +2233,16 @@ for _, client in ipairs({ { "WoW Forever", 18, nil, -1, true }, { "Classic Era",
 		fire(on and "MERCHANT_SHOW" or "MERCHANT_CLOSED")
 	end
 	merchant(true)
-	expect(BagForeverDB.autoOpenAtVendor and isOpen(), client[1] .. ": the bags open at a merchant")
+	expect(cfg().autoOpenAtVendor and isOpen(), client[1] .. ": the bags open at a merchant")
 	merchant(false)
 	expect(not isOpen(), client[1] .. ": and close when leaving")
-	BagForeverDB.autoOpenAtVendor = false
+	expect(sounds() == "open close", client[1] .. ": with one opening and one closing sound")
+	cfg().autoOpenAtVendor = false
 	merchant(true)
 	expect(not isOpen(), client[1] .. ": with the option off they stay closed at a merchant")
 	merchant(false)
 	expect(not isOpen(), client[1] .. ": and after leaving")
+	expect(sounds() == "", client[1] .. ": and silent")
 	SlashCmdList.BAGFOREVER("")
 	merchant(true)
 	expect(isOpen(), client[1] .. ": the window opened with /bagf stays open at a merchant")
@@ -2124,7 +2257,7 @@ for _, client in ipairs({ { "WoW Forever", 18, nil, -1, true }, { "Classic Era",
 	CloseAllBags()
 	expect(not isOpen(), client[1] .. ": anything else that closes all bags still works")
 end
-debugstack, MerchantFrame = nil, nil
+debugstack, MerchantFrame, SOUNDKIT, PlaySound = nil, nil, nil, nil
 for _, name in ipairs({ "CloseAllBags", "OpenAllBags", "OpenBackpack", "ToggleBag", "ToggleBackpack" }) do _G[name] = function() end end
 
 -- 98c. Smart Loot gives the game's auto loot back at logout, so removing the addon leaves nothing switched off.
@@ -2166,7 +2299,7 @@ for _, client in ipairs({ { "WoW Forever", 18, nil, -1, false }, { "Classic Era"
 	leave()
 	expect(GetCVar() == "0", tag .. "(a setting changed at logout is lost)")
 	play("Aren")
-	BagForeverDB.lootFilterEnabled = false
+	cfg().lootFilterEnabled = false
 	SlashCmdList.BAGFOREVER("loot off")
 	expect(GetCVar() == "1", tag .. "switching Smart Loot off gives auto loot back even then")
 	leave()
@@ -2275,22 +2408,74 @@ do
 	StaticPopup_Show = oldShow
 end
 
+-- 98d. Every character has its own settings and reserved slots
+for _, client in ipairs({ { "WoW Forever", 18, nil, -1 }, { "Classic Era", 2, -1, -2 } }) do
+	WOW_PROJECT_ID, BANK_CONTAINER, KEYRING_CONTAINER = client[2], client[3], client[4]
+	local tag = client[1] .. ": "
+	local oldFull, oldName = UnitFullName, UnitName
+	local who
+	UnitFullName, UnitName = function() return who end, function() return who end
+	local function play(name, saved)
+		who = name
+		return login(saved or BagForeverDB)
+	end
+	fakeBags[0].items = {}
+
+	-- A file saved by 0.5.3: one set of settings for all
+	local a = play("Aren", { lang = "tr", columns = 14, autoSellJunk = true, reserveSell = false, bagPos = { point = "CENTER", rel = "CENTER", x = 5, y = 6 },
+		questKeepItems = { [91002] = true }, glyphFixV1 = true, lootCloseFixV1 = true, keyringDefaultOffV1 = true, lootClose2sV1 = true, lootCloseSkipped = false, showKeyring = true })
+	expect(cfg().columns == 14 and cfg().autoSellJunk and cfg().reserveSell == false and cfg().bagPos.x == 5 and cfg().questKeepItems[91002] and not cfg().lootCloseSkipped and cfg().showKeyring,
+		tag .. "the first character starts with the settings saved before")
+	expect(cfg().visualSort == true and a.lang == "tr", tag .. "a setting never saved has its default")
+	cfg().columns, cfg().autoSellJunk = 8, false
+	cfg().questKeepItems[91003] = true
+	cfg().bagPos = nil
+	a.Reserve.toggleSlot(0, 4)
+	local box = BagForeverSettingsFrame._checks.showBagBar
+	box:SetChecked(false)
+	box._OnClick(box)
+	expect(cfg().showBagBar == false, tag .. "a box in the settings changes this character")
+
+	local b = play("Bela")
+	expect(cfg().columns == 14 and cfg().autoSellJunk and cfg().showBagBar == true and cfg().bagPos.x == 5, tag .. "what one character changes does not reach the next")
+	expect(cfg().questKeepItems[91002] and not cfg().questKeepItems[91003], tag .. "nor do its kept quest items")
+	expect(b.Reserve.count() == 0 and not b.Reserve.isReserved(0, 4), tag .. "nor its reserved slots")
+	cfg().columns = 11
+	b.Reserve.toggleSlot(0, 9)
+	SlashCmdList.BAGFOREVER("lang en")
+
+	a = play("Aren")
+	expect(cfg().columns == 8 and not cfg().autoSellJunk and cfg().showBagBar == false and cfg().bagPos == nil and cfg().questKeepItems[91003],
+		tag .. "the first character finds its own settings again")
+	expect(BagForeverSettingsFrame._checks.showBagBar:GetChecked() == false, tag .. "and its settings window shows them")
+	expect(a.Reserve.count() == 1 and a.Reserve.isReserved(0, 4), tag .. "and its own reserved slots")
+	expect(a.lang == "en" and cfg().lang == "en", tag .. "the language is the same for all")
+	expect(cfg().realms == BagForeverDB.realms and cfg().items == BagForeverDB.items and cfg().log == BagForeverDB.log, tag .. "and so are the saved characters and items")
+
+	-- Nothing saved yet
+	play("Aren", {})
+	cfg().columns = 16
+	play("Bela")
+	expect(cfg().columns == 10 and BagForeverDB.columns == nil, tag .. "on a new install each character starts with the defaults")
+	UnitFullName, UnitName = oldFull, oldName
+end
+
 -- 99. A new install, and one where the button was hidden, on both clients of the TOC
 for _, client in ipairs({ { "WoW Forever", 18, nil, -1 }, { "Classic Era", 2, -1, -2 } }) do
 	WOW_PROJECT_ID, BANK_CONTAINER, KEYRING_CONTAINER = client[2], client[3], client[4]
 	local fresh, b, box = login(nil)
-	expect(fresh.IS_FOREVER == (client[2] == 18) and b and b:IsShown() and box:GetChecked() and BagForeverDB.showMinimap == true,
+	expect(fresh.IS_FOREVER == (client[2] == 18) and b and b:IsShown() and box:GetChecked() and cfg().showMinimap == true,
 		client[1] .. ": a new install shows the minimap button")
 	local _, _, _, x, y = b:GetPoint()
-	expect(BagForeverDB.minimapPos == 230 and math.abs(math.deg(math.atan2(y, x)) % 360 - 230) < 0.01,
+	expect(cfg().minimapPos == 230 and math.abs(math.deg(math.atan2(y, x)) % 360 - 230) < 0.01,
 		client[1] .. ": on a new install the button starts at 230 degrees")
 	login({ minimapPos = 225 })
-	expect(BagForeverDB.minimapPos == 225, client[1] .. ": a place saved before, also the old default, is kept")
+	expect(cfg().minimapPos == 225, client[1] .. ": a place saved before, also the old default, is kept")
 	_, b, box = login({ showMinimap = false, minimapPos = 90 })
-	expect(b and not b:IsShown() and not box:GetChecked() and BagForeverDB.minimapPos == 90,
+	expect(b and not b:IsShown() and not box:GetChecked() and cfg().minimapPos == 90,
 		client[1] .. ": a hidden button stays hidden after the next login, and keeps its place")
 	SlashCmdList["BAGFOREVER"]("minimap")
-	expect(b:IsShown() and BagForeverDB.showMinimap == true, client[1] .. ": /bagf minimap brings it back")
+	expect(b:IsShown() and cfg().showMinimap == true, client[1] .. ": /bagf minimap brings it back")
 end
 
 print("SIM DONE")

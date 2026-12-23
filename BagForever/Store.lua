@@ -447,9 +447,22 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Initialization & Scanning
 
+-- The saved table of the character being played.
+function Store.openCharacter(savedDb)
+	currentCharKey, currentRealm = Store.detectIdentity()
+	if type(savedDb.realms) ~= "table" then savedDb.realms = {} end
+	local chars = savedDb.realms[currentRealm]
+	if type(chars) ~= "table" then
+		chars = {}
+		savedDb.realms[currentRealm] = chars
+	end
+	if type(chars[currentCharKey]) ~= "table" then chars[currentCharKey] = {} end
+	currentChar = chars[currentCharKey]
+	return currentChar
+end
+
 function Store.init(savedDb)
 	db = savedDb
-	if type(db.realms) ~= "table" then db.realms = {} end
 	if type(db.items) ~= "table" then db.items = {} end
 	pruneItems() -- before the scans: the current character's own items are still known from last time
 	wipe(countsCache)
@@ -457,15 +470,7 @@ function Store.init(savedDb)
 	wipe(bagSnap)
 	newItemTrackingReady = false
 
-	currentCharKey, currentRealm = Store.detectIdentity()
-	if type(db.realms[currentRealm]) ~= "table" then db.realms[currentRealm] = {} end
-	local ch = db.realms[currentRealm][currentCharKey]
-	if type(ch) ~= "table" then
-		ch = {}
-		db.realms[currentRealm][currentCharKey] = ch
-	end
-	currentChar = ch
-
+	local ch = currentChar
 	ch.name = currentCharKey
 	ch.realm = currentRealm
 	ch.bags = type(ch.bags) == "table" and ch.bags or {}

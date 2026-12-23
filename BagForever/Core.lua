@@ -52,6 +52,30 @@ end
 
 function Core.db() return db end
 
+-- Every character has its own settings, in its own saved table. One seen for the first time starts with the settings the
+-- account shared up to 0.5.3, if there are any. The modules get one table that reads and writes each key where it lives.
+local function openSettings(account, ch)
+	if type(ch.settings) ~= "table" then
+		local before = {}
+		for k, v in pairs(account) do
+			if not ns.SHARED[k] then before[k] = v end
+		end
+		ch.settings = {}
+		copyDefaults(ch.settings, before)
+	end
+	local settings = ch.settings
+	copyDefaults(settings, ns.DEFAULTS)
+	return setmetatable({}, {
+		__index = function(_, k)
+			if ns.SHARED[k] then return account[k] end
+			return settings[k]
+		end,
+		__newindex = function(_, k, v)
+			if ns.SHARED[k] then account[k] = v else settings[k] = v end
+		end,
+	})
+end
+
 -- Drop events carrying secret values safely (Midnight / modern lockdown guard).
 local function hasSecret(...)
 	if not issecretvalue then return false end
@@ -286,8 +310,8 @@ function Core.askDeleteCharacter(c)
 	local d = StaticPopupDialogs["BAGFOREVER_DELETE_CHARACTER"]
 	d.text = ns.T(L("Bu karakterin kayıtları silinsin mi?", "Delete the saved data of this character?"))
 		.. "\n\n" .. ns.T(ns.colorizeClass(c.name, c.class)) .. " |cff888888(" .. ns.T(c.realm) .. ")|r\n\n"
-		.. ns.T(L("Çanta, banka, ekipman ve posta bilgisi o karakterle oynadıkça yeniden kaydedilir. Rezerve slotları geri gelmez.",
-			"Bags, bank, gear and mail are saved again as you play that character. Its reserved slots do not come back."))
+		.. ns.T(L("Çanta, banka, ekipman ve posta bilgisi o karakterle oynadıkça yeniden kaydedilir. Ayarları ve rezerve slotları geri gelmez.",
+			"Bags, bank, gear and mail are saved again as you play that character. Its settings and reserved slots do not come back."))
 	d.button1 = ns.T(L("Sil", "Delete"))
 	d.button2 = ns.T(L("İptal", "Cancel"))
 	if StaticPopup_Show then
@@ -737,31 +761,27 @@ end
 
 on("PLAYER_LOGIN", function()
 	if type(BagForeverDB) ~= "table" then BagForeverDB = {} end
-	db = BagForeverDB
-	copyDefaults(db, ns.DEFAULTS)
+	local account = BagForeverDB
+	copyDefaults(account, ns.SHARED_DEFAULTS)
+	-- One-time reset for earlier checkbox label that inverted realLetters
+	if not account.glyphFixV1 then
+		account.realLetters = false
+		account.glyphFixV1 = true
+	end
+	-- One-time reset so Keyring starts collapsed and opens when clicked in the bag bar
+	if not account.keyringDefaultOffV1 then
+		account.showKeyring = nil
+		account.keyringDefaultOffV1 = true
+	end
+	-- One-time enable for 2-second auto-close of empty/skipped loot windows
+	if not account.lootClose2sV1 then
+		account.lootCloseSkipped = nil
+		account.lootClose2sV1 = true
+	end
+	db = openSettings(account, Store.openCharacter(account))
 	-- Always replace Blizzard bags & bank (checkboxes intentionally removed)
 	db.replaceBags = true
 	db.replaceBank = true
-	-- One-time reset for earlier checkbox label that inverted realLetters
-	if not db.glyphFixV1 then
-		db.realLetters = false
-		db.glyphFixV1 = true
-	end
-	-- One-time reset so Smart Loot keeps loot window visible when cheap junk is skipped
-	if not db.lootCloseFixV1 then
-		db.lootCloseSkipped = false
-		db.lootCloseFixV1 = true
-	end
-	-- One-time reset so Keyring starts collapsed and opens when clicked in the bag bar
-	if not db.keyringDefaultOffV1 then
-		db.showKeyring = false
-		db.keyringDefaultOffV1 = true
-	end
-	-- One-time enable for 2-second auto-close of empty/skipped loot windows
-	if not db.lootClose2sV1 then
-		db.lootCloseSkipped = true
-		db.lootClose2sV1 = true
-	end
 	ns.lang = db.lang
 	ns.realLetters = db.realLetters
 	ns.setBindingNames()

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.4
+
+- **Every character has its own settings:** the boxes and numbers in the settings, the window places, the minimap button and the quest items you chose to keep are saved with the character. Before, one set was shared, so a change on one character changed all of them. Each character starts with the settings you have now. The language is still the same for all.
+- **Padlocks stay with their items when the bags are sorted:** a reserved slot now remembers its item. When the game's own bag sort moves the items, which other addons can start too, the padlocks go with them; before, they stayed on the old slots and protected whatever landed there. This also works when the bags were sorted while Bag Forever was off. Moving an item by hand still leaves the slot reserved, and gear you wear from a reserved slot still trades places with what you had on.
+  - Padlocks that ended up on the wrong items before this version have to be moved once, with Alt + click.
+- **The bags make their sound:** opening and closing them plays the game's own bag sound. The game plays it for its own bag windows, which Bag Forever keeps hidden, so until now its window was silent.
+- `/bagf log` says what started the game's bag sort.
+
 ## 0.5.3
 
 - **Buying a bank slot works on WoW Forever:** "Buy Slot" and the locked slots in the bank's bag bar ended in "BagForever has been blocked from an action only available to the Blizzard UI", because Forever takes a bank tab purchase only from its own code. A click now opens the game's own purchase popup, and the bank shows the new slot after Yes. Classic Era is unchanged.

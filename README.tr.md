@@ -2,7 +2,7 @@
 
 # Bag Forever
 
-Sürüm 0.5.3 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.5.4 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 **Bütün çantaların tek pencerede, her karakterindeki her eşya tek aramada.**
 
@@ -27,6 +27,7 @@ Bag Forever çantalarını tek pencerede, bankanı ayrı bir pencerede toplar ve
 <p align="center"><img src="media/shot_bank_offline.png" alt="Bankacıdan uzaktayken çantanın yanında kayıtlı banka"></p>
 
 ### Bütün karakterlerin
+- **Kendi ayarları:** her karakterin ayarları, pencere yerleri ve rezerve slotları kendine aittir. Yalnız dil ortaktır.
 - **Her karakter için hatırlanır:** çanta, banka, üstündeki ekipman, gelen kutusundaki posta (kalan gün sayaçları ve ekli altınla), diğer karakterlerine gönderdiğin posta ve altın. Characters ve Posta düğmeleriyle herhangi bir karakterin çantasını, bankasını ya da posta kutusunu aç.
 - **Posta kutusu ve canlı geri sayım:** zarf düğmesine tıkla ya da `/bagf posta` yaz; tek karakterin ya da bütün karakterlerin kayıtlı posta kutularını süresi en yakın olan en üstte olacak şekilde gör. İpuçları, arama ve sohbet kalan gün sayısını ve sürenin sonunda postanın iade mi edileceğini yoksa silineceğini mi gösterir; 3 günden az kalan posta olunca zarfta kırmızı nokta ve girişte uyarı çıkar.
 - **İpuçlarında adetler:** çantandaki, bir görevdeki, bir meslek penceresindeki ya da sohbetteki bir eşyanın üzerine gelince hangi karakterde kaç tane olduğunu, nerede durduğunu (postadaki kalan günle birlikte) ve toplamı görürsün. Sayım bu realm ya da kendi tarafınla sınırlanabilir.
@@ -41,7 +42,7 @@ Bag Forever çantalarını tek pencerede, bankanı ayrı bir pencerede toplar ve
 
 ### Düzenleme, çöp ve loot
 - **Düzenleme:** tek tıkla eşyalar türüne göre dizilir, yarım yığınlar birleşir, gri çöpler en alta iner. Eşyaları yine istediğin yere sürükleyebilirsin. Düzenleme düğmesine sağ tıklamak görsel sıralamayı açar ya da kapatır.
-- **Rezerve slotlar:** Alt'a basılı tutup bir slota tıkla, slot rezerve olur. Rezerve slottaki eşya çanta penceresinden satılamaz, disenchant edilemez ve bankaya konamaz; bunun yerine uyarı çıkar. Asma kilit düğmesi korumayı açar (kapalı kilit) ve kapatır (açık kilit); farenle üzerine gelince rezerve slotlar parlar. Neyin engelleneceğini Ayarlar'dan seçersin. Olta, trinket ve yedek ekipman için birebir: rezerve slottan taktığın eşya üstündekiyle yer değiştirir, çift elli silahın çıkardığı off-hand de korunur.
+- **Rezerve slotlar:** Alt'a basılı tutup bir slota tıkla, slot rezerve olur. Rezerve slottaki eşya çanta penceresinden satılamaz, disenchant edilemez ve bankaya konamaz; bunun yerine uyarı çıkar. Asma kilit düğmesi korumayı açar (kapalı kilit) ve kapatır (açık kilit); farenle üzerine gelince rezerve slotlar parlar. Neyin engelleneceğini Ayarlar'dan seçersin. Olta, trinket ve yedek ekipman için birebir: rezerve slottan taktığın eşya üstündekiyle yer değiştirir, çift elli silahın çıkardığı off-hand de korunur. Oyunun kendi çanta düzenlemesi eşyaların yerini değiştirirse kilitler eşyalarıyla birlikte gider.
 - **Çöp satışı ve otomatik onarım:** satıcıyı açınca bütün gri eşyaları satar ve/veya ekipmanı otomatik onarır (ikisi de sen açana kadar kapalı).
 - **Del Junk:** fiyat sınırının (0c ile 10s arası, `/bagf fiyat` ile istediğin değer) altındaki en ucuz gri eşyayı siler, her tıkta bir eşya.
 - **Smart Loot** (sen açana kadar kapalı): fiyat sınırının altındaki gri eşyalar loot sırasında cesette kalır. Hepsini almak için Shift'e basılı tut. Loot penceresi ardından kendiliğinden kapanabilir.
@@ -79,7 +80,7 @@ Bag Forever yalnızca gri eşyaları satar ve siler, görev eşyalarına hiç do
 
 ## Kurulum
 
-1. `BagForever-0.5.3.zip` dosyasını [sürümler](https://github.com/aktalaybilisim/BagForever/releases) sayfasından indir (ya da [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)'dan kur).
+1. `BagForever-0.5.4.zip` dosyasını [sürümler](https://github.com/aktalaybilisim/BagForever/releases) sayfasından indir (ya da [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)'dan kur).
 2. `BagForever` klasörünü oyunun `Interface\AddOns\` klasörüne çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\BagForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\BagForever`
@@ -93,7 +94,7 @@ npm install   # yalnızca ilk sefer
 npm test
 npm run globals
 
-# Sürüm zip'ini oluştur (.release\BagForever-0.5.3.zip)
+# Sürüm zip'ini oluştur (.release\BagForever-0.5.4.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 

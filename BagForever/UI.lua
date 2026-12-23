@@ -1123,6 +1123,12 @@ local function createContainerWindow(name, isBank, saveKey)
 	end)
 
 	win:Hide()
+	-- The game plays these when its own bag frames show and hide, which stay under a hidden parent while this window
+	-- replaces them. Hooked after the Hide above, so that logging in makes no sound.
+	if not isBank then
+		win:HookScript("OnShow", function() ns.playSound("IG_BACKPACK_OPEN") end)
+		win:HookScript("OnHide", function() ns.playSound("IG_BACKPACK_CLOSE") end)
+	end
 	return win
 end
 
@@ -2776,7 +2782,7 @@ local function buildSettingsWindow()
 	settingsWin = createBlizzardWindow("BagForeverSettingsFrame", 410, 674, nil)
 	settingsWin._charRows = {}
 	settingsWin._checks = {}
-	setWindowTitle(settingsWin, "Bag Forever v" .. ns.VERSION .. " - " .. L("Ayarlar", "Settings"))
+	setWindowTitle(settingsWin, "Bag Forever v" .. ns.VERSION .. " - " .. L("Ayarlar (bu karakter)", "Settings (this character)"))
 
 	local inset = createInset(settingsWin)
 	inset:SetPoint("TOPLEFT", 10, -60)

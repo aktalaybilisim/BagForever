@@ -33,13 +33,11 @@ local function isSecret(v)
 	return issecretvalue and issecretvalue(v)
 end
 
-local function playSound(kit)
-	local id = SOUNDKIT and SOUNDKIT[kit]
-	if id and PlaySound then pcall(PlaySound, id) end
-end
+local playSound = ns.playSound
 
 -- ---------------------------------------------------------------------------------------------
--- Saved slots, per character. reserved: the slots the player marked ([bag * 1000 + slot] = true).
+-- Saved slots, per character. reserved: the slots the player marked ([bag * 1000 + slot] = the item last seen in it,
+-- { id = itemID, guid = GUID }, or true while it is empty), see "Marked slots" below.
 -- reservedLoan: slots marked by themselves for one item ([code] = { id = itemID, guid = GUID }), see "Off-hand" below.
 
 local function savedSlots(create, field)
@@ -61,7 +59,7 @@ end
 function Reserve.isReserved(bag, slot)
 	local code = bag * 1000 + slot
 	local t = savedSlots(false)
-	return (t ~= nil and t[code] == true) or isLoan(code)
+	return (t ~= nil and t[code] ~= nil) or isLoan(code)
 end
 
 -- True while the switch on the bag window is on and the slot is reserved.
@@ -153,7 +151,7 @@ local function findInBags(item)
 end
 
 -- Loans whose item left their slot: follow it, hand the slot on to the gear that took its place, or end.
-local function updateLoans(wasWorn)
+local function updateLoans(wasWorn, sorting)
 	local loans = savedSlots(false, "reservedLoan")
 	if not loans then return false end
 	local moved = {}
@@ -161,7 +159,8 @@ local function updateLoans(wasWorn)
 		local bag, slot = math.floor(code / 1000), code % 1000
 		local now = bagItem(bag, slot)
 		if not same(now, item) and Store.getBagNumSlots(bag) > 0 then
-			moved[#moved + 1] = { code = code, to = findInBags(item), item = item, now = now }
+			local to = findInBags(item)
+			if to or not sorting or isIn(worn, item) then moved[#moved + 1] = { code = code, to = to, item = item, now = now } end
 		end
 	end
 	for i = 1, #moved do loans[moved[i].code] = nil end
@@ -176,15 +175,80 @@ local function updateLoans(wasWorn)
 	return #moved > 0
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- Marked slots: the padlock belongs to the slot when the player changes what is in it: by hand, by wearing gear from
+-- it, by using the item up. When anything else moves the item (the game's own bag sort, which any addon can start, or
+-- bags that changed places) the padlock goes with the item. If it stayed, it would protect whatever landed there.
+
+local HAND_WINDOW = 3          -- seconds in which a slot's change still counts as the player's own move
+local SORT_WINDOW = 4          -- seconds the game's bag sort may take until every item has its new slot
+local byHand = {}              -- slots the player took an item from or put one in: [code] = when
+local cursorFrom               -- the slot the item on the cursor came from
+local sortEnds
+
+local function onPickup(bag, slot)
+	if type(bag) ~= "number" or type(slot) ~= "number" then return end
+	local code = bag * 1000 + slot
+	if CursorHasItem and CursorHasItem() then
+		cursorFrom = code
+		return
+	end
+	local t = GetTime()
+	byHand[code] = t
+	if cursorFrom then byHand[cursorFrom] = t end
+	cursorFrom = nil
+end
+
+local function updateMarks(sorting, sorted)
+	local marks = savedSlots(false)
+	if not marks then return false end
+	local t, moved, changed = GetTime(), {}, false
+	for code, item in pairs(marks) do
+		local bag, slot = math.floor(code / 1000), code % 1000
+		local now = bagItem(bag, slot)
+		local hand = byHand[code] ~= nil and t - byHand[code] <= HAND_WINDOW
+		if item == true then
+			if now and not hand and (sorting or sorted) then
+				-- An empty marked slot that the sort filled: this is not an item the player put there.
+				marks[code] = nil
+				changed = true
+			elseif now then
+				marks[code] = now
+			end
+		elseif not same(now, item) and Store.getBagNumSlots(bag) > 0 then
+			local byPlayer = hand or isIn(worn, item)
+			local to
+			if not byPlayer then
+				to = findInBags(item)
+				-- The sort may have put a part stack into another one.
+				if not to and sorted then to = findInBags({ id = item.id }) end
+			end
+			if to then
+				moved[#moved + 1] = { code = code, to = to, item = item }
+			elseif byPlayer or not sorting then
+				marks[code] = now or true
+			end
+		end
+	end
+	for i = 1, #moved do marks[moved[i].code] = nil end
+	for i = 1, #moved do marks[moved[i].to] = moved[i].item end
+	return changed or #moved > 0
+end
+
 local function checkItems()
 	checkPending = false
 	if not db then return end
 	local was, wasHeld = worn, held
 	worn, held = {}, {}
 	for inv = 1, ns.MAX_EQUIP_SLOT do worn[inv] = wornItem(inv) end
-	local changed = false
+	local t = GetTime()
+	local sorting, sorted = false, false
+	if sortEnds then
+		sorting, sorted = t < sortEnds, t >= sortEnds
+		if sorted then sortEnds = nil end
+	end
+	local changed = updateMarks(sorting, sorted)
 	if was then
-		local t = GetTime and GetTime() or 0
 		if worn[MAIN_HAND] and not same(worn[MAIN_HAND], was[MAIN_HAND]) then
 			mainAt = isIn(wasHeld, worn[MAIN_HAND]) and t or nil
 		end
@@ -193,7 +257,7 @@ local function checkItems()
 		elseif was[OFF_HAND] then
 			offAt, offItem = t, was[OFF_HAND]
 		end
-		changed = updateLoans(was)
+		changed = updateLoans(was, sorting) or changed
 		if offItem and t - offAt > LOAN_WINDOW then offItem = nil end
 		if offItem and mainAt and math.abs(mainAt - offAt) <= LOAN_WINDOW then
 			local code = findInBags(offItem)
@@ -215,6 +279,19 @@ function Reserve.onItemsChanged()
 	if checkPending then return end
 	checkPending = true
 	if C_Timer and C_Timer.After then C_Timer.After(0.1, checkItems) else checkItems() end
+end
+
+-- The game sorts the bags. The call only asks the server, so the items are still in their old slots here.
+local function onGameSort()
+	if not db then return end
+	checkItems()
+	wipe(byHand)
+	sortEnds = GetTime() + SORT_WINDOW
+	C_Timer.After(SORT_WINDOW + 0.1, Reserve.onItemsChanged)
+	-- Which addon or button it was; other bag addons can sort without the player asking.
+	local ok, stack
+	if debugstack then ok, stack = pcall(debugstack, 2, 6, 0) end
+	ns.Core.log("Game bag sort, called from: " .. (ok and type(stack) == "string" and stack:gsub("\n", " / ") or "?"))
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -406,7 +483,7 @@ function Reserve.toggleSlot(bag, slot)
 		savedSlots(false, "reservedLoan")[code] = nil
 		t[code] = nil
 	else
-		t[code] = (not t[code]) or nil
+		t[code] = not t[code] and (bagItem(bag, slot) or true) or nil
 	end
 	Reserve.onItemsChanged()
 	playSound(t[code] and "IG_MAINMENU_OPTION_CHECKBOX_ON" or "IG_MAINMENU_OPTION_CHECKBOX_OFF")
@@ -598,5 +675,9 @@ end
 
 function Reserve.init(savedDb)
 	db = savedDb
+	if hooksecurefunc and C_Container then
+		if C_Container.PickupContainerItem then hooksecurefunc(C_Container, "PickupContainerItem", onPickup) end
+		if C_Container.SortBags then hooksecurefunc(C_Container, "SortBags", onGameSort) end
+	end
 	Reserve.onItemsChanged()
 end

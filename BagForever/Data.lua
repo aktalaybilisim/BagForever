@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.5.3"
+ns.VERSION = "0.5.4"
 
 -- Game fonts (Friz Quadrata, Arial Narrow) lack ş, ğ, ı, Ş, Ğ, İ and show boxes.
 -- Every displayed string passes through ns.T; ns.realLetters = true keeps native glyphs (/bagf harf).
@@ -21,6 +21,12 @@ function ns.L(tr, en)
 	return en
 end
 function ns.isTr() return ns.lang == "tr" end
+
+-- kit: a key of the game's SOUNDKIT table.
+function ns.playSound(kit)
+	local id = SOUNDKIT and SOUNDKIT[kit]
+	if id and PlaySound then pcall(PlaySound, id) end
+end
 
 -- Client detection and bag container constants (WoW Forever 1.60.x & Classic Era 1.15.x).
 -- Note: On WoW Forever (1.60.x), KEYRING_CONTAINER can be -1 while BANK_CONTAINER is nil (bank uses tab IDs).
@@ -287,10 +293,27 @@ function ns.getBagTone(bag, family, bagName)
 	return nil
 end
 
--- Account-wide SavedVariables defaults (filled recursively at PLAYER_LOGIN).
-ns.DEFAULTS = {
+-- Saved once for the whole account, in BagForeverDB itself.
+ns.SHARED_DEFAULTS = {
 	lang = "en",
 	realLetters = false,
+	realms = {}, -- every character: what it owns, its reserved slots and its settings
+	items = {},
+	log = {},
+}
+
+-- Keys that are not a setting of one character: the ones above, and notes about the account's saved file.
+ns.SHARED = {
+	glyphFixV1 = true,
+	keyringDefaultOffV1 = true,
+	lootClose2sV1 = true,
+	lootCloseFixV1 = true,
+	lootAutoLootRestore = true, -- WoW Forever keeps the game's auto loot once for all characters
+}
+for key in pairs(ns.SHARED_DEFAULTS) do ns.SHARED[key] = true end
+
+-- Settings, saved with each character (filled recursively at PLAYER_LOGIN).
+ns.DEFAULTS = {
 	replaceBags = true,
 	replaceBank = true,
 	showTooltips = true,
@@ -319,7 +342,6 @@ ns.DEFAULTS = {
 	lootMinPrice = 50,
 	lootFilterIncludeCommon = false,
 	lootCloseSkipped = true,
-	lootAutoLootRestore = nil,
 	deleteCheapNotify = true,
 	autoSellJunk = false,
 	autoRepair = false,
@@ -329,9 +351,6 @@ ns.DEFAULTS = {
 	mailPos = nil,
 	questCleanPos = nil,
 	questKeepItems = {},
-	realms = {},
-	items = {},
-	log = {},
 }
 
 -- Key binding labels (Esc > Key Bindings > Bag Forever).
