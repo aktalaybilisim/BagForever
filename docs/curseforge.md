@@ -3,7 +3,7 @@
 **All your bags in one window, and every item on every character one search away.** For WoW Forever (1.60.1) and WoW
 Classic Era (1.15.9).
 
-![Bag Forever](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/01_hero.jpg)
+![Bag Forever: all bags in one window](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/01_hero.jpg)
 
 Press your bag key and all your bags are one window. Bag Forever also remembers what each of your characters has: bags,
 bank, worn gear, mail and gold. So you can look into your bank from the middle of a zone, and into another character's
@@ -23,7 +23,7 @@ mail that is gone because you forgot its last day.
 
 ## Find it on any of your characters
 
-![Find it on any of your characters](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/02_search.jpg)
+![Find it anywhere: type a few letters, click the row, and the item lights up on the character that has it](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/02_search.gif)
 
 - **Type a few letters** in **Search All Characters** and you see every match, with how many each character has in bags,
   bank, worn gear and mail.
@@ -32,7 +32,7 @@ mail that is gone because you forgot its last day.
 
 ## Point at an item, see who has it
 
-![Point at an item, see who has it](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/03_tooltip.jpg)
+![See who has it: the tooltip counts an item on all your characters](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/03_tooltip.jpg)
 
 - **Wherever you see an item:** in your bags, in a quest, in a trade skill or as a chat link, the tooltip says how many
   each character has, where, and the total.
@@ -41,7 +41,7 @@ mail that is gone because you forgot its last day.
 
 ## Your bank, wherever you are
 
-![Your bank, wherever you are](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/04_bank.jpg)
+![Your bank, anywhere](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/04_bank.jpg)
 
 - **Away from the banker** you see what was in it on your last visit.
 - **At the banker** it is live: deposit, take out, sort, or buy a new bag slot. The price is shown and you are asked
@@ -50,7 +50,7 @@ mail that is gone because you forgot its last day.
 
 ## Mail that tells you its last day
 
-![Mail that tells you its last day](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/05_mail.jpg)
+![Never lose mail: every mailbox in one list, the soonest to run out first](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/05_mail.jpg)
 
 - **Every mailbox in one list,** from anywhere, the soonest to run out first.
 - **What happens then:** each one says if it goes back to the sender or is deleted.
@@ -59,7 +59,7 @@ mail that is gone because you forgot its last day.
 
 ## One click: in order, stacks filled up
 
-![One click: in order, stacks filled up](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/06_sort.jpg)
+![Tidy in one click: everything in order, half stacks filled up, junk at the end](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/06_sort.gif)
 
 - **In an order that makes sense:** Hearthstone, potions and food, gear, quest items, materials, the rest, and gray junk
   at the very end.
@@ -68,7 +68,7 @@ mail that is gone because you forgot its last day.
 
 ## No more selling the wrong item
 
-![No more selling the wrong item](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/07_reserved.jpg)
+![Never sell it by mistake: Alt + click a slot, and what is in it can't be sold](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/07_reserved.gif)
 
 - **Alt + click a slot** and it gets a padlock. What is in it can't be sold, disenchanted or put in the bank: you get a
   warning instead. Alt + click again and it is a plain slot.
@@ -82,7 +82,7 @@ mail that is gone because you forgot its last day.
 
 ## BoE or soulbound? One look tells you
 
-![BoE or soulbound? One look tells you](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/13_boe.jpg)
+![BoE or soulbound? The tag in the corner tells you](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/13_boe.jpg)
 
 - **Not bound yet:** green and better gear you can still sell to other players says **BoE** in its corner. What binds when
   you use it says **BoU**.
@@ -94,7 +94,7 @@ mail that is gone because you forgot its last day.
 
 ## One word, and you see only that
 
-![One word, and you see only that](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/08_filters.jpg)
+![One word filters](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/08_filters.jpg)
 
 The search box on your bags and your bank knows item names, and also words: `boe`, `bound`, `new`, `quest`, `junk`,
 `equip`, `reagent`, `blue`, or a price such as `>50s`. A `!` turns a word around, and two words work together:
@@ -102,9 +102,9 @@ The search box on your bags and your bank knows item names, and also words: `boe
 
 ## Old quest items, found for you
 
-![Old quest items, found for you](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/09_quest.jpg)
+![Old quest items out: press Quest, then Del, and it asks you first](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/09_quest.gif)
 
-- **A red cross** means the quest is done. **An orange cross** means the quest is not in your log: have a look first.
+- **A red mark** means the quest is done. **An orange mark** means the quest is not in your log: have a look first.
 - **One window for all of them.** A **Quest** button shows up on the bag window when there are any. Each one has **Keep**
   and **Del**, and every delete asks you first.
 - **Left alone:** quest rewards, dungeon keys, tools you can still use, items that start a quest you have not read yet, and
@@ -114,7 +114,7 @@ The search box on your bags and your bank knows item names, and also words: `boe
 
 ## Every kind of bag in its own color
 
-![Every kind of bag in its own color](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/10_bags.jpg)
+![Every bag in its color](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/10_bags.jpg)
 
 Herb, mining, enchanting, soul and all other special bags have their own color and their own part of the window. Their free
 slots are counted apart, so you always know how much room you really have. The bar at the bottom shows your bags: click one
@@ -122,7 +122,7 @@ to see only what is in it.
 
 ## Junk takes care of itself
 
-![Junk takes care of itself](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/11_junk.jpg)
+![Junk sorts itself out](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/11_junk.jpg)
 
 - **At the vendor:** gray items are sold and your gear is repaired as the window opens. Both are off until you turn them
   on.
@@ -132,7 +132,7 @@ to see only what is in it.
 
 ## Yours in a minute
 
-![Yours in a minute](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/12_settings.jpg)
+![Make it yours](https://raw.githubusercontent.com/aktalaybilisim/BagForever/main/media/gallery/12_settings.jpg)
 
 Tick what you want and leave the rest. The bags can be 6 to 16 columns wide. The bags, the bank, the mail, the search, the
 sort and the junk button can each have a key of their own. Every character keeps its own settings and its own padlocks.
@@ -174,7 +174,7 @@ An addon can only read the character you are playing. Log in with that one once,
 on another realm, untick **Only count characters on this realm**.
 
 **How do I get rid of a mark on an item?**
-A padlock goes away with Alt + click. For a cross, press **Keep** in the quest item list, or turn the crosses off in the
+A padlock goes away with Alt + click. For a quest item's mark, press **Keep** in the quest item list, or turn those marks off in the
 settings.
 
 **How do I open the game's own bank window?**
@@ -278,7 +278,7 @@ unuttuğunuz için kaybolan posta yok.
 
 ### Eski görev eşyalarını o bulur
 
-- **Kırmızı çarpı** görevin bittiğini, **turuncu çarpı** görevin günlüğünüzde olmadığını söyler: önce bir bakın.
+- **Kırmızı işaret** görevin bittiğini, **turuncu işaret** görevin günlüğünüzde olmadığını söyler: önce bir bakın.
 - **Hepsi tek pencerede.** Varsa çanta penceresinde **Görev** düğmesi çıkar. Her birinin **Sakla** ve **Sil** düğmesi
   vardır; her silmede önce size sorulur.
 - **Dokunmadıkları:** görev ödülleri, zindan anahtarları, hâlâ kullanabileceğiniz araçlar, okumadığınız bir görevi başlatan
@@ -341,7 +341,7 @@ Eklenti yalnız o an oynadığınız karakteri okuyabilir. Onunla bir kez girin,
 sunucudaysa **Sadece bu sunucudaki karakterleri say** kutusunu kaldırın.
 
 **Bir eşyanın üstündeki işaretten nasıl kurtulurum?**
-Asma kilit Alt + tıkla gider. Çarpı için görev eşyaları listesinde **Sakla**'ya basın ya da çarpıları ayarlardan kapatın.
+Asma kilit Alt + tıkla gider. Görev eşyasının işareti için görev eşyaları listesinde **Sakla**'ya basın ya da bu işaretleri ayarlardan kapatın.
 
 **Oyunun kendi banka penceresini nasıl açarım?**
 Bankacıyla konuşurken Shift'e basılı tutun.

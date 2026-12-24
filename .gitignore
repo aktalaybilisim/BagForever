@@ -8,3 +8,4 @@ node_modules/
 graphify-out/
 Thumbs.db
 .DS_Store
+tools/gallery/src/_*

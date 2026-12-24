@@ -22,7 +22,7 @@ td,th{border:1px solid #3a3a42;padding:6px 10px;text-align:left}hr{border:0;bord
 def picture(m):
     path = os.path.join(ROOT, *m.group(2).split("/main/")[-1].split("/"))  # the file here: it may not be pushed yet
     with open(path, "rb") as f:
-        return '<img alt="%s" src="data:image/jpeg;base64,%s">' % (m.group(1), base64.b64encode(f.read()).decode())
+        return '<img alt="%s" src="data:image/%s;base64,%s">' % (m.group(1), "gif" if path.endswith(".gif") else "jpeg", base64.b64encode(f.read()).decode())
 
 
 def inline(t):
