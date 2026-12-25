@@ -176,15 +176,23 @@ local function updateLoans(wasWorn, sorting)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Marked slots: the padlock belongs to the slot when the player changes what is in it: by hand, by wearing gear from
--- it, by using the item up. When anything else moves the item (the game's own bag sort, which any addon can start, or
--- bags that changed places) the padlock goes with the item. If it stayed, it would protect whatever landed there.
+-- Marked slots: while the item is still in the bags the padlock goes with it, whoever moved it: the player by hand, the
+-- game's own bag sort (which any addon can start) or bags that changed places. If it stayed, it would protect whatever
+-- landed there. The slot keeps its padlock when the item left the bags: worn (for the gear that came off), used up,
+-- put in the bank.
 
 local HAND_WINDOW = 3          -- seconds in which a slot's change still counts as the player's own move
 local SORT_WINDOW = 4          -- seconds the game's bag sort may take until every item has its new slot
-local byHand = {}              -- slots the player took an item from or put one in: [code] = when
+local byHand = {}              -- slots the player took an item from or put one in: [code] = { at = when, to = code }
 local cursorFrom               -- the slot the item on the cursor came from
 local sortEnds
+
+local function isInventoryBag(bag)
+	for _, b in ipairs(ns.getInventoryBags(false)) do
+		if b == bag then return true end
+	end
+	return false
+end
 
 local function onPickup(bag, slot)
 	if type(bag) ~= "number" or type(slot) ~= "number" then return end
@@ -194,9 +202,20 @@ local function onPickup(bag, slot)
 		return
 	end
 	local t = GetTime()
-	byHand[code] = t
-	if cursorFrom then byHand[cursorFrom] = t end
+	byHand[code] = { at = t }
+	if cursorFrom then byHand[cursorFrom] = { at = t, to = isInventoryBag(bag) and code or nil } end
 	cursorFrom = nil
+end
+
+-- Where a marked slot's item is now. to: the slot the player dropped it on, if it was moved by hand.
+local function findMoved(item, to, sorted)
+	local there = to and bagItem(math.floor(to / 1000), to % 1000)
+	if same(there, item) then return to end
+	local code = findInBags(item)
+	if code then return code end
+	-- It may have been put into another stack of the same item, by hand or by the sort.
+	if there and there.id == item.id then return to end
+	return sorted and findInBags({ id = item.id }) or nil
 end
 
 local function updateMarks(sorting, sorted)
@@ -206,7 +225,8 @@ local function updateMarks(sorting, sorted)
 	for code, item in pairs(marks) do
 		local bag, slot = math.floor(code / 1000), code % 1000
 		local now = bagItem(bag, slot)
-		local hand = byHand[code] ~= nil and t - byHand[code] <= HAND_WINDOW
+		local hand = byHand[code]
+		if hand and t - hand.at > HAND_WINDOW then hand = nil end
 		if item == true then
 			if now and not hand and (sorting or sorted) then
 				-- An empty marked slot that the sort filled: this is not an item the player put there.
@@ -216,22 +236,26 @@ local function updateMarks(sorting, sorted)
 				marks[code] = now
 			end
 		elseif not same(now, item) and Store.getBagNumSlots(bag) > 0 then
-			local byPlayer = hand or isIn(worn, item)
-			local to
-			if not byPlayer then
-				to = findInBags(item)
-				-- The sort may have put a part stack into another one.
-				if not to and sorted then to = findInBags({ id = item.id }) end
-			end
+			local isWorn = isIn(worn, item)
+			local to = not isWorn and findMoved(item, hand and hand.to, sorted) or nil
 			if to then
-				moved[#moved + 1] = { code = code, to = to, item = item }
-			elseif byPlayer or not sorting then
+				moved[#moved + 1] = { code = code, to = to, item = item, now = now, hand = hand }
+			elseif isWorn or hand or not sorting then
 				marks[code] = now or true
 			end
 		end
 	end
 	for i = 1, #moved do marks[moved[i].code] = nil end
-	for i = 1, #moved do marks[moved[i].to] = moved[i].item end
+	local kept = {}
+	for i = 1, #moved do
+		local m = moved[i]
+		-- Dragged from one reserved slot into another: both were chosen by the player, so both stay reserved.
+		if m.hand and marks[m.to] ~= nil then kept[#kept + 1] = m end
+		marks[m.to] = bagItem(math.floor(m.to / 1000), m.to % 1000) or m.item
+	end
+	for i = 1, #kept do
+		if marks[kept[i].code] == nil then marks[kept[i].code] = kept[i].now or true end
+	end
 	return changed or #moved > 0
 end
 

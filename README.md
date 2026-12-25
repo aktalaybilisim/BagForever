@@ -2,7 +2,7 @@
 
 # Bag Forever
 
-Version 0.5.4 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README](README.tr.md)
+Version 0.5.5 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README](README.tr.md)
 
 **All your bags in one window, and every item on every character one search away.**
 
@@ -42,7 +42,7 @@ Bag Forever puts your bags in one window and your bank in another, and remembers
 
 ### Sort, junk and loot
 - **Sort:** one click sorts by item type and fills up part stacks, with gray junk at the bottom. You can still drag items where you want them. Right-click the sort button to turn the visual sort on or off.
-- **Reserved slots:** hold Alt and click a slot to reserve it. Items in reserved slots can't be sold, disenchanted or put in the bank from the bag window; you get a warning instead. The padlock button turns the protection on (closed padlock) and off (open padlock), pointing at it lights up the reserved slots, and Settings choose what it blocks. Good for a fishing pole, trinkets and spare gear: what you wear from a reserved slot trades places with what you had on, and an off-hand that a two-hander takes off is protected too. If the game's own bag sort moves the items, the padlocks go with them.
+- **Reserved slots:** hold Alt and click a slot to reserve it. Items in reserved slots can't be sold, disenchanted or put in the bank from the bag window; you get a warning instead. The padlock button turns the protection on (closed padlock) and off (open padlock), pointing at it lights up the reserved slots, and Settings choose what it blocks. Good for a fishing pole, trinkets and spare gear: what you wear from a reserved slot trades places with what you had on, and an off-hand that a two-hander takes off is protected too. Drag an item to another slot, or let the game's own bag sort move it, and its padlock goes with it.
 - **Sell junk & auto-repair:** optionally sell all gray items and/or repair gear automatically when you open a vendor (both off until you turn them on).
 - **Del Junk:** deletes your cheapest gray item below the price limit (0c to 10s, or any value with `/bagf price`), one item per click.
 - **Smart Loot** (off until you turn it on): gray items worth less than the price limit stay in the corpse when you loot. Hold Shift to loot everything. The loot window can close by itself afterwards.
@@ -80,7 +80,7 @@ Bag Forever sells and deletes only gray items, never quest items, and only when 
 
 ## Installation
 
-1. Download `BagForever-0.5.4.zip` from the [releases](https://github.com/aktalaybilisim/BagForever/releases) (or install it from [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)).
+1. Download `BagForever-0.5.5.zip` from the [releases](https://github.com/aktalaybilisim/BagForever/releases) (or install it from [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)).
 2. Extract the `BagForever` folder into your client's `Interface\AddOns\` folder:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\BagForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\BagForever`
@@ -94,7 +94,7 @@ npm install   # first time only
 npm test
 npm run globals
 
-# Build the release zip (.release\BagForever-0.5.4.zip)
+# Build the release zip (.release\BagForever-0.5.5.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 

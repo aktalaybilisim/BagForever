@@ -1429,7 +1429,9 @@ do
 	expect(narrow == 19 and win._reserveBtn._w == 22, "Toolbar buttons shrink in a 6-column window and grow back")
 
 	-- Sorting keeps the reserved slot first; Blizzard's own sort is refused
+	ns.Reserve.toggleSlot(0, 1)
 	fakeBags[0].items = { [1] = mk(2934, 1), [2] = mk(99903, 1), [5] = mk(6948, 1) }
+	ns.Reserve.toggleSlot(0, 1)
 	ns.Sort.run(false)
 	runTimers(5)
 	expect(slots[1]._pt[4] == 0 and slots[1]._pt[5] == 0, "Sort keeps the reserved slot at the front")
@@ -1573,7 +1575,7 @@ for _, withGuid in ipairs({ true, false }) do
 	GetInventoryItemLink, C_Item, ItemLocation, clock = oldLink, oldItem, oldLoc, oldClock
 end
 
--- 17b. The game's own bag sort (any addon or button can start it) moves the items; the padlocks go with them
+-- 17b. The game's own bag sort (any addon or button can start it) or the player moves the items; the padlocks go with them
 do
 	local oldItem, oldLoc, oldClock, oldGear = C_Item, ItemLocation, clock, GetInventoryItemLink
 	local nextGuid = 0
@@ -1646,11 +1648,70 @@ do
 	fakeBags[0].items[11] = nil
 	settle()
 
-	-- By hand the slot stays reserved, as before
+	-- By hand the padlock goes with the item too, and the slot it left is free
+	local realm, charKey, ch = ns.Store.current()
+	ns.UI.showBags()
+	local slots = _G.BagForeverBagFrame._slotsByBag[0]
+	C_Container.PickupContainerItem(0, 1)
+	settle()
+	expect(marked() == "0:1 0:3 0:4", "An item that is only on the cursor keeps its padlock")
+	ClearCursor()
 	drag(0, 1, 0, 8)
-	expect(marked() == "0:1 0:3 0:4", "An item dragged out by hand leaves the slot reserved")
+	expect(marked() == "0:3 0:4 0:8", "An item dragged to another slot takes its padlock along")
+	expect(slots[8]._reserveBadge:IsShown() and not slots[1]._reserveBadge:IsShown(), "The window shows the padlock on the item's new slot only")
 	drag(0, 2, 0, 1)
-	expect(marked() == "0:1 0:3 0:4", "What is put in it is protected")
+	expect(marked() == "0:3 0:4 0:8", "What is put in the slot it left is not protected")
+	drag(0, 8, 0, 1)
+	expect(marked() == "0:1 0:3 0:4" and ch.reserved[1].guid == stone.guid, "Dragged onto another item, the two trade places and the padlock stays with its own")
+	drag(0, 8, 0, 3)
+	expect(marked() == "0:1 0:4 0:8" and ch.reserved[8].guid == rod.guid, "Another item dragged onto a reserved one does not take its padlock")
+	drag(0, 8, 0, 3)
+	drag(0, 1, 0, 3)
+	expect(marked() == "0:1 0:3 0:4" and ch.reserved[1].guid == rod.guid and ch.reserved[3].guid == stone.guid, "Two reserved items that trade places both keep their padlocks")
+	drag(0, 1, 0, 3)
+	drag(0, 1, 1, 5)
+	expect(marked() == "0:3 0:4 1:5", "The padlock goes along into another bag")
+	drag(1, 5, 0, 1)
+	ns.Reserve.toggleSlot(0, 11)
+	drag(0, 1, 0, 11)
+	expect(marked() == "0:1 0:3 0:4 0:11" and ch.reserved[1] == true and ch.reserved[11].guid == stone.guid, "Dragged into an empty reserved slot, both slots stay reserved")
+	drag(0, 11, 0, 1)
+	ns.Reserve.toggleSlot(0, 11)
+	expect(marked() == "0:1 0:3 0:4", "And back")
+
+	-- Put into another stack of the same item; that stack is protected then
+	local oldPotion = ITEM_DB[118]
+	ITEM_DB[118] = { "Potion", potion2.hyperlink, 1, 1, 0, "Consumable", "Potion", 20, "", 1, 0, 0, 0, 0 }
+	fakeBags[0].items[7] = mk(118, 2)
+	settle()
+	drag(0, 4, 0, 7)
+	expect(fakeBags[0].items[4] == nil and marked() == "0:1 0:3 0:7", "A reserved stack put into another stack protects that one")
+	potion2 = fakeBags[0].items[7]
+	expect(ch.reserved[7].guid == potion2.guid, "And its padlock remembers that stack")
+	-- A client without item GUIDs: the slot it was dropped on tells it from another stack of the same item
+	local withGuid = C_Item
+	C_Item = oldItem
+	fakeBags[0].items[2] = mk(118, 20)
+	settle()
+	drag(0, 7, 0, 14)
+	expect(marked() == "0:1 0:3 0:14", "Without GUIDs the padlock goes where the player dropped the item")
+	drag(0, 14, 0, 4)
+	fakeBags[0].items[2] = nil
+	C_Item = withGuid
+	settle()
+	expect(marked() == "0:1 0:3 0:4", "And back again")
+
+	-- Out of the bags: the slot stays reserved, and nothing in the bank gets a padlock
+	local bankBag = ns.getBankBags()[1]
+	local oldBank = fakeBags[bankBag]
+	fakeBags[bankBag] = { slots = 28, items = { [3] = mk(118, 2) } }
+	drag(0, 4, bankBag, 3)
+	expect(marked() == "0:1 0:3 0:4" and ns.Reserve.count() == 3 and ch.reserved[4] == true, "An item moved to the bank leaves its slot reserved, and no bank slot is marked")
+	drag(bankBag, 3, 0, 4)
+	expect(marked() == "0:1 0:3 0:4" and ns.Reserve.count() == 3 and ch.reserved[4].id == 118, "Put back into that slot it is protected again")
+	potion2 = fakeBags[0].items[4]
+	fakeBags[bankBag] = oldBank
+	ITEM_DB[118] = oldPotion
 	clock = clock + 10
 
 	-- Worn from a reserved slot: the padlock stays for the gear that comes off, and the next sort moves it with that
@@ -1659,15 +1720,14 @@ do
 	fire("PLAYER_EQUIPMENT_CHANGED", 13)
 	settle()
 	expect(marked() == "0:1 0:3 0:4", "Gear worn from a reserved slot leaves the padlock for the gear that came off")
-	gameSort({ [1] = stone, [6] = trinket, [3] = rod, [4] = potion2 })
+	gameSort({ [1] = carrot, [6] = trinket, [3] = rod, [4] = potion2 })
 	clock = clock + 10
 	runTimers(5)
 	expect(marked() == "0:3 0:4 0:6", "And a sort takes the padlock along with that gear")
 
 	-- Sorted while the addon was off: found at the next login, by what each slot held
-	local realm, charKey, ch = ns.Store.current()
 	expect(type(ch.reserved[6]) == "table" and ch.reserved[6].guid == trinket.guid, "A reserved slot remembers its item")
-	fakeBags[0].items = { [2] = trinket, [3] = rod, [4] = potion2, [6] = stone }
+	fakeBags[0].items = { [2] = trinket, [3] = rod, [4] = potion2, [6] = carrot }
 	ns.Reserve.init(ns.Core.db())
 	runTimers(5)
 	expect(marked() == "0:2 0:3 0:4", "Items sorted while the addon was off take their padlocks along")

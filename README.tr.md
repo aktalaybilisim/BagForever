@@ -2,7 +2,7 @@
 
 # Bag Forever
 
-Sürüm 0.5.4 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.5.5 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 **Bütün çantaların tek pencerede, her karakterindeki her eşya tek aramada.**
 
@@ -42,7 +42,7 @@ Bag Forever çantalarını tek pencerede, bankanı ayrı bir pencerede toplar ve
 
 ### Düzenleme, çöp ve loot
 - **Düzenleme:** tek tıkla eşyalar türüne göre dizilir, yarım yığınlar birleşir, gri çöpler en alta iner. Eşyaları yine istediğin yere sürükleyebilirsin. Düzenleme düğmesine sağ tıklamak görsel sıralamayı açar ya da kapatır.
-- **Rezerve slotlar:** Alt'a basılı tutup bir slota tıkla, slot rezerve olur. Rezerve slottaki eşya çanta penceresinden satılamaz, disenchant edilemez ve bankaya konamaz; bunun yerine uyarı çıkar. Asma kilit düğmesi korumayı açar (kapalı kilit) ve kapatır (açık kilit); farenle üzerine gelince rezerve slotlar parlar. Neyin engelleneceğini Ayarlar'dan seçersin. Olta, trinket ve yedek ekipman için birebir: rezerve slottan taktığın eşya üstündekiyle yer değiştirir, çift elli silahın çıkardığı off-hand de korunur. Oyunun kendi çanta düzenlemesi eşyaların yerini değiştirirse kilitler eşyalarıyla birlikte gider.
+- **Rezerve slotlar:** Alt'a basılı tutup bir slota tıkla, slot rezerve olur. Rezerve slottaki eşya çanta penceresinden satılamaz, disenchant edilemez ve bankaya konamaz; bunun yerine uyarı çıkar. Asma kilit düğmesi korumayı açar (kapalı kilit) ve kapatır (açık kilit); farenle üzerine gelince rezerve slotlar parlar. Neyin engelleneceğini Ayarlar'dan seçersin. Olta, trinket ve yedek ekipman için birebir: rezerve slottan taktığın eşya üstündekiyle yer değiştirir, çift elli silahın çıkardığı off-hand de korunur. Eşyayı başka bir slota sürüklersen ya da oyunun kendi çanta düzenlemesi yerini değiştirirse kilidi de onunla gider.
 - **Çöp satışı ve otomatik onarım:** satıcıyı açınca bütün gri eşyaları satar ve/veya ekipmanı otomatik onarır (ikisi de sen açana kadar kapalı).
 - **Del Junk:** fiyat sınırının (0c ile 10s arası, `/bagf fiyat` ile istediğin değer) altındaki en ucuz gri eşyayı siler, her tıkta bir eşya.
 - **Smart Loot** (sen açana kadar kapalı): fiyat sınırının altındaki gri eşyalar loot sırasında cesette kalır. Hepsini almak için Shift'e basılı tut. Loot penceresi ardından kendiliğinden kapanabilir.
@@ -80,7 +80,7 @@ Bag Forever yalnızca gri eşyaları satar ve siler, görev eşyalarına hiç do
 
 ## Kurulum
 
-1. `BagForever-0.5.4.zip` dosyasını [sürümler](https://github.com/aktalaybilisim/BagForever/releases) sayfasından indir (ya da [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)'dan kur).
+1. `BagForever-0.5.5.zip` dosyasını [sürümler](https://github.com/aktalaybilisim/BagForever/releases) sayfasından indir (ya da [CurseForge](https://www.curseforge.com/wow/addons/bag-forever)'dan kur).
 2. `BagForever` klasörünü oyunun `Interface\AddOns\` klasörüne çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\BagForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\BagForever`
@@ -94,7 +94,7 @@ npm install   # yalnızca ilk sefer
 npm test
 npm run globals
 
-# Sürüm zip'ini oluştur (.release\BagForever-0.5.4.zip)
+# Sürüm zip'ini oluştur (.release\BagForever-0.5.5.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 

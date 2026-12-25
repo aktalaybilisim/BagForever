@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.5
+
+- **A padlock goes with its item when you move it by hand:** drag a reserved item to another slot or another bag and the padlock moves along; the slot it left is a plain slot again. Before, only the game's own bag sort took it along, and an item you moved yourself lost its protection.
+  - Two items that trade places keep their own padlocks, a reserved stack put into another stack protects that one, and an item dragged into an empty reserved slot leaves both slots reserved.
+  - The slot stays reserved when the item leaves your bags: gear you wear from it still trades places with what you had on, and a used up item leaves its slot for the next one.
+
 ## 0.5.4
 
 - **Every character has its own settings:** the boxes and numbers in the settings, the window places, the minimap button and the quest items you chose to keep are saved with the character. Before, one set was shared, so a change on one character changed all of them. Each character starts with the settings you have now. The language is still the same for all.
