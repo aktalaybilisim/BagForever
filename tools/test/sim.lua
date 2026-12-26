@@ -2520,6 +2520,68 @@ for _, client in ipairs({ { "WoW Forever", 18, nil, -1 }, { "Classic Era", 2, -1
 	UnitFullName, UnitName = oldFull, oldName
 end
 
+-- 98e. The keyring button follows the game's keyring, not whether there is a key in it
+for _, client in ipairs({ { "WoW Forever", 18, nil, -1 }, { "Classic Era", 2, -1, -2 } }) do
+	WOW_PROJECT_ID, BANK_CONTAINER, KEYRING_CONTAINER = client[2], client[3], client[4]
+	local tag, KEYS = client[1] .. ": ", client[4]
+	local oldHasKey, oldKeys, oldMinus1 = HasKey, fakeBags[KEYS], fakeBags[-1]
+	local inGame = true
+	local function rule() return inGame end
+	if client[2] == 18 then C_ActionBar = { ShouldShowKeyring = rule } else IsKeyRingEnabled = rule end
+	HasKey = function() return next(fakeBags[KEYS].items) ~= nil end
+	fakeBags[0].items = {}
+	fakeBags[KEYS] = { size = 32, items = {} }
+	local KEY = { itemID = 7146, stackCount = 1, hyperlink = "|cffffffff|Hitem:7146::::::::60:::::::|h[The Scarlet Key]|h|r", iconFileID = 1, quality = 1 }
+
+	local realm, me = login({}).Store.current()
+	local fresh = login({ lang = "en", realms = { [realm] = { Alt = { name = "Alt", realm = realm,
+		bags = { [0] = { size = 16, items = {} }, [KEYS] = { size = 32, items = { [1] = "7146" } } } } } } })
+	fresh.UI.showBags()
+	local win = BagForeverBagFrame
+	local function shownButtons() local n = 0 for _, b in ipairs(win._bagButtons) do if b:IsShown() then n = n + 1 end end return n end
+	local bagCount = #fresh.getInventoryBags(false)
+	local btn = win._bagButtons[bagCount + 1]
+	local function tip() wipe(tipLines) btn._OnEnter(btn) return table.concat(tipLines, "\n") end
+	local function view(name)
+		win._charBtn._OnClick(win._charBtn)
+		for _, row in ipairs(BagForeverCharMenu._rows) do
+			if row:IsShown() and row._left:GetText():find(name, 1, true) then row._OnClick(row) return end
+		end
+		error("FAILED: no " .. name .. " in the character menu", 2)
+	end
+	expect(shownButtons() == bagCount + 1 and btn:IsShown(), tag .. "a character without a key has the keyring button, after its bags")
+	expect(tip():find("Keyring (Closed)", 1, true) and tip():find("no keys yet", 1, true), tag .. "its tooltip says that there are no keys")
+	expect(win._slotsByBag[KEYS] == nil, tag .. "the keyring starts closed")
+	btn._OnClick(btn, "LeftButton")
+	expect(cfg().showKeyring == true and win._slotsByBag[KEYS] and win._slotsByBag[KEYS][1]:IsShown(), tag .. "a click opens the empty keyring")
+
+	fakeBags[KEYS].items[1] = KEY
+	fire("BAG_UPDATE", KEYS)
+	runTimers()
+	expect(tip():find("Keys: 1", 1, true), tag .. "the first key is counted")
+	expect(fresh.Store.getSlotInfo(realm, me, false, KEYS, 1).itemID == 7146, tag .. "and shown")
+	fakeBags[KEYS].items[1] = nil
+	fire("BAG_UPDATE", KEYS)
+	runTimers()
+	expect(fresh.Store.getItemCounts(7146).total == 1, tag .. "a key that is gone is no longer counted for this character")
+
+	view("Alt")
+	expect(btn:IsShown() and tip():find("Keys: 1", 1, true), tag .. "another character's keys open from a character without a key")
+
+	-- The game has no keyring: no button, and nothing saved
+	inGame = false
+	fresh.Store.scanInventoryBags()
+	fresh.UI.viewCurrent()
+	expect(not btn:IsShown() and shownButtons() == bagCount and BagForeverDB.realms[realm][me].bags[KEYS] == nil, tag .. "no button where the game has no keyring")
+	-- A client with neither function: only HasKey can tell
+	C_ActionBar, IsKeyRingEnabled = nil, nil
+	expect(not fresh.hasKeyring(), tag .. "without the game's own answer, no key means no keyring")
+	fakeBags[KEYS].items[1] = KEY
+	expect(fresh.hasKeyring(), tag .. "and a key means there is one")
+	fakeBags[KEYS], fakeBags[-1] = oldKeys, oldMinus1
+	HasKey = oldHasKey
+end
+
 -- 99. A new install, and one where the button was hidden, on both clients of the TOC
 for _, client in ipairs({ { "WoW Forever", 18, nil, -1 }, { "Classic Era", 2, -1, -2 } }) do
 	WOW_PROJECT_ID, BANK_CONTAINER, KEYRING_CONTAINER = client[2], client[3], client[4]

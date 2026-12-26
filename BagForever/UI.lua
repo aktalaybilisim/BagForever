@@ -1329,7 +1329,11 @@ local function refreshBagBar(win, bags, realm, charKey, cols, gridW)
 				local usedKeys = math.max(0, size - free)
 				local stateStr = keyOpen and L("Açık", "Open") or L("Kapalı", "Closed")
 				GameTooltip:AddLine(ns.T(L("Anahtarlık", "Keyring") .. " (" .. stateStr .. ")"), 1, 0.82, 0)
-				GameTooltip:AddLine(ns.T(string.format(L("Anahtar: %d  |  Boş: %d / %d", "Keys: %d  |  Free: %d / %d"), usedKeys, free, size)), 1, 1, 1)
+				if usedKeys == 0 then
+					GameTooltip:AddLine(ns.T(L("Bu karakterde henüz anahtar yok", "This character has no keys yet")), 1, 1, 1)
+				else
+					GameTooltip:AddLine(ns.T(string.format(L("Anahtar: %d  |  Boş: %d / %d", "Keys: %d  |  Free: %d / %d"), usedKeys, free, size)), 1, 1, 1)
+				end
 				GameTooltip:AddLine(ns.T(keyOpen and L("Kapatmak için tıklayın", "Click to hide keyring slots") or L("Açmak için tıklayın", "Click to open keyring slots")), 0.75, 0.9, 0.75)
 			elseif size <= 0 then
 				local title = isBankBagSlot and L("Boş Banka Çanta Slotu (Satın Alınmış)", "Empty Bank Bag Slot (Purchased)")

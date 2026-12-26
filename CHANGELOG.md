@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.6
+
+- **The Keyring is on the bag bar before your first key too:** its button was missing on a character without a key, although the game shows its own keyring there. From such a character the keyrings of your other characters could not be opened either. An empty Keyring says so in its tooltip.
+
 ## 0.5.5
 
 - **A padlock goes with its item when you move it by hand:** drag a reserved item to another slot or another bag and the padlock moves along; the slot it left is a plain slot again. Before, only the game's own bag sort took it along, and an item you moved yourself lost its protection.

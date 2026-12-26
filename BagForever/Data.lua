@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.5.5"
+ns.VERSION = "0.5.6"
 
 -- Game fonts (Friz Quadrata, Arial Narrow) lack ş, ğ, ı, Ş, Ğ, İ and show boxes.
 -- Every displayed string passes through ns.T; ns.realLetters = true keeps native glyphs (/bagf harf).
@@ -94,6 +94,17 @@ function ns.getBagKind(bag, family)
 	return "normal"
 end
 
+-- Does this game have a keyring? HasKey() is no answer: it only says whether there is a key in it, and the game shows
+-- an empty keyring too.
+function ns.hasKeyring()
+	local fn = (C_ActionBar and C_ActionBar.ShouldShowKeyring) or IsKeyRingEnabled
+	if fn then
+		local ok, has = pcall(fn)
+		if ok then return has and true or false end
+	end
+	return not HasKey or (HasKey() and true or false)
+end
+
 function ns.getInventoryBags(includeKeyring)
 	local regular, reagent, keys = {}, {}, {}
 	for i = ns.BACKPACK_BAG, ns.NUM_BAG_SLOTS do
@@ -110,7 +121,7 @@ function ns.getInventoryBags(includeKeyring)
 		for i = 1, #keys do
 			if keys[i] == ns.KEYRING_BAG then already = true end
 		end
-		if not already and (not HasKey or HasKey()) then
+		if not already and ns.hasKeyring() then
 			keys[#keys + 1] = ns.KEYRING_BAG
 		end
 	end

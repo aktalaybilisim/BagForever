@@ -23,6 +23,8 @@
   "ATTACHMENTS_MAX_RECEIVE",
   "ATTACHMENTS_MAX_SEND",
   "HasKey",
+  "IsKeyRingEnabled",
+  "C_ActionBar",
   "GetItemQualityColor",
   "RAID_CLASS_COLORS",
   "GetContainerNumSlots",

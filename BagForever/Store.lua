@@ -651,7 +651,7 @@ function Store.scanBagsBatch(bagList)
 			if Store.atBank then
 				scanBagInto(currentChar.bank, bag, false, nil)
 			end
-		elseif bag == ns.KEYRING_BAG and HasKey and not HasKey() then
+		elseif bag == ns.KEYRING_BAG and not ns.hasKeyring() then
 			currentChar.bags[bag] = nil
 		else
 			scanBagInto(currentChar.bags, bag, track, candidates)
@@ -682,7 +682,7 @@ function Store.scanInventoryBags()
 	for i = 1, #bags do
 		scanBagInto(currentChar.bags, bags[i], false, nil)
 	end
-	if HasKey and not HasKey() then
+	if not ns.hasKeyring() then
 		currentChar.bags[ns.KEYRING_BAG] = nil
 	end
 	currentChar.updated = time and time() or currentChar.updated
